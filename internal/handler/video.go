@@ -690,7 +690,7 @@ func (h *VideoServiceHandler) GetProcessingStatus(
 
 	resp := &videov1.GetProcessingStatusResponse{
 		VideoId:      status.VideoID.String(),
-		Status:       statusToProto(status.Status),
+		Status:       processingStatusToProto(status.Status),
 		Progress:     status.Progress,
 		ErrorMessage: status.ErrorMessage,
 		Files:        videoFilesToProto(status.Files),
@@ -984,16 +984,23 @@ func statusToProto(status string) videov1.VideoStatus {
 		return videov1.VideoStatus_VIDEO_STATUS_FAILED
 	case models.VideoStatusDeleted:
 		return videov1.VideoStatus_VIDEO_STATUS_DELETED
-	case "queued":
-		return videov1.VideoStatus_VIDEO_STATUS_PENDING
-	case "processing":
-		return videov1.VideoStatus_VIDEO_STATUS_PROCESSING
-	case "completed":
-		return videov1.VideoStatus_VIDEO_STATUS_READY
-	case "failed":
-		return videov1.VideoStatus_VIDEO_STATUS_FAILED
 	default:
 		return videov1.VideoStatus_VIDEO_STATUS_UNSPECIFIED
+	}
+}
+
+func processingStatusToProto(status string) videov1.ProcessingStatus {
+	switch status {
+	case "queued":
+		return videov1.ProcessingStatus_PROCESSING_STATUS_QUEUED
+	case "processing":
+		return videov1.ProcessingStatus_PROCESSING_STATUS_PROCESSING
+	case "completed":
+		return videov1.ProcessingStatus_PROCESSING_STATUS_COMPLETED
+	case "failed":
+		return videov1.ProcessingStatus_PROCESSING_STATUS_FAILED
+	default:
+		return videov1.ProcessingStatus_PROCESSING_STATUS_UNSPECIFIED
 	}
 }
 

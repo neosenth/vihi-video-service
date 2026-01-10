@@ -52,11 +52,11 @@ type Video struct {
 	UpdatedAt   time.Time  `db:"updated_at"`
 
 	// Joined fields (not stored in videos table)
-	Sound    *Sound       `db:"-"`
-	Hashtags []string     `db:"-"`
-	Mentions []string     `db:"-"`
-	Files    []VideoFile  `db:"-"`
-	Creator  *UserSummary `db:"-"`
+	Sound    *Sound        `db:"-"`
+	Hashtags []string      `db:"-"`
+	Mentions []string      `db:"-"`
+	Files    []*VideoFile  `db:"-"`
+	Creator  *UserSummary  `db:"-"`
 }
 
 // IsPublic returns true if the video is publicly visible

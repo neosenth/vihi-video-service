@@ -225,6 +225,50 @@ func (r *VideoHashtagRepository) GetHashtagsByVideoID(ctx context.Context, video
 	return hashtags, nil
 }
 
+// GetHashtagsByVideoIDs retrieves hashtags for multiple videos in a single query
+func (r *VideoHashtagRepository) GetHashtagsByVideoIDs(ctx context.Context, videoIDs []uuid.UUID) (map[uuid.UUID][]*models.Hashtag, error) {
+	if len(videoIDs) == 0 {
+		return make(map[uuid.UUID][]*models.Hashtag), nil
+	}
+
+	query := `
+		SELECT vh.video_id, h.id, h.name, h.use_count, h.created_at, h.updated_at
+		FROM hashtags h
+		JOIN video_hashtags vh ON h.id = vh.hashtag_id
+		WHERE vh.video_id = ANY($1)
+		ORDER BY vh.video_id, h.name
+	`
+
+	type hashtagRow struct {
+		VideoID   uuid.UUID `db:"video_id"`
+		ID        uuid.UUID `db:"id"`
+		Name      string    `db:"name"`
+		UseCount  int64     `db:"use_count"`
+		CreatedAt time.Time `db:"created_at"`
+		UpdatedAt time.Time `db:"updated_at"`
+	}
+
+	var rows []hashtagRow
+	if err := r.db.SelectContext(ctx, &rows, query, videoIDs); err != nil {
+		return nil, fmt.Errorf("failed to get hashtags for videos: %w", err)
+	}
+
+	// Group hashtags by video ID
+	result := make(map[uuid.UUID][]*models.Hashtag)
+	for _, row := range rows {
+		hashtag := &models.Hashtag{
+			ID:        row.ID,
+			Name:      row.Name,
+			UseCount:  row.UseCount,
+			CreatedAt: row.CreatedAt,
+			UpdatedAt: row.UpdatedAt,
+		}
+		result[row.VideoID] = append(result[row.VideoID], hashtag)
+	}
+
+	return result, nil
+}
+
 // GetVideoIDsByHashtag retrieves video IDs that have a specific hashtag
 func (r *VideoHashtagRepository) GetVideoIDsByHashtag(ctx context.Context, hashtagID uuid.UUID, limit, offset int) ([]uuid.UUID, int64, error) {
 	// Get total count
@@ -324,6 +368,38 @@ func (r *VideoMentionRepository) GetMentionedUserIDs(ctx context.Context, videoI
 	}
 
 	return userIDs, nil
+}
+
+// GetMentionedUserIDsByVideoIDs retrieves mentions for multiple videos in a single query
+func (r *VideoMentionRepository) GetMentionedUserIDsByVideoIDs(ctx context.Context, videoIDs []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+	if len(videoIDs) == 0 {
+		return make(map[uuid.UUID][]uuid.UUID), nil
+	}
+
+	query := `
+		SELECT video_id, mentioned_user_id
+		FROM video_mentions
+		WHERE video_id = ANY($1)
+		ORDER BY video_id
+	`
+
+	type mentionRow struct {
+		VideoID         uuid.UUID `db:"video_id"`
+		MentionedUserID uuid.UUID `db:"mentioned_user_id"`
+	}
+
+	var rows []mentionRow
+	if err := r.db.SelectContext(ctx, &rows, query, videoIDs); err != nil {
+		return nil, fmt.Errorf("failed to get mentions for videos: %w", err)
+	}
+
+	// Group mentions by video ID
+	result := make(map[uuid.UUID][]uuid.UUID)
+	for _, row := range rows {
+		result[row.VideoID] = append(result[row.VideoID], row.MentionedUserID)
+	}
+
+	return result, nil
 }
 
 // SetVideoMentions updates mentions for a video (replaces existing)

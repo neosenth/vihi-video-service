@@ -2,10 +2,13 @@ package config
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/joho/godotenv"
 )
 
 // Config holds the application configuration
@@ -85,6 +88,11 @@ type UserServiceConfig struct {
 
 // Load loads configuration from environment variables
 func Load() (*Config, error) {
+	// Load .env file if it exists (like user-service and gateway)
+	if err := godotenv.Load(); err != nil {
+		log.Println("No .env file found, relying on environment variables")
+	}
+
 	cfg := &Config{
 		Server: ServerConfig{
 			Port:             getEnvInt("SERVER_PORT", 8002),
@@ -148,12 +156,80 @@ func Load() (*Config, error) {
 
 // validate checks that required configuration values are set
 func (c *Config) validate() error {
+	// S3 Configuration
 	if c.S3.AccessKeyID == "" {
 		return fmt.Errorf("S3_ACCESS_KEY_ID is required")
 	}
 	if c.S3.SecretAccessKey == "" {
 		return fmt.Errorf("S3_SECRET_ACCESS_KEY is required")
 	}
+	if c.S3.VideoBucket == "" {
+		return fmt.Errorf("S3_VIDEO_BUCKET is required")
+	}
+	if c.S3.ThumbnailBucket == "" {
+		return fmt.Errorf("S3_THUMBNAIL_BUCKET is required")
+	}
+	if c.S3.Region == "" {
+		return fmt.Errorf("S3_REGION is required")
+	}
+
+	// Database Configuration
+	if c.Database.URL == "" {
+		return fmt.Errorf("DATABASE_URL is required")
+	}
+	if c.Database.MaxOpenConns <= 0 {
+		return fmt.Errorf("DB_MAX_OPEN_CONNS must be positive")
+	}
+	if c.Database.MaxIdleConns <= 0 {
+		return fmt.Errorf("DB_MAX_IDLE_CONNS must be positive")
+	}
+
+	// Kafka Configuration
+	if len(c.Kafka.Brokers) == 0 {
+		return fmt.Errorf("KAFKA_BROKERS is required")
+	}
+	if c.Kafka.ProcessingTopic == "" {
+		return fmt.Errorf("KAFKA_PROCESSING_TOPIC is required")
+	}
+	if c.Kafka.StatusTopic == "" {
+		return fmt.Errorf("KAFKA_STATUS_TOPIC is required")
+	}
+
+	// Server Configuration
+	if c.Server.Port < 1 || c.Server.Port > 65535 {
+		return fmt.Errorf("SERVER_PORT must be between 1-65535, got %d", c.Server.Port)
+	}
+	if c.Server.Host == "" {
+		return fmt.Errorf("SERVER_HOST is required")
+	}
+
+	// Service Configuration
+	if c.Service.MaxVideoSize <= 0 {
+		return fmt.Errorf("MAX_VIDEO_SIZE must be positive")
+	}
+	if c.Service.MaxThumbnailSize <= 0 {
+		return fmt.Errorf("MAX_THUMBNAIL_SIZE must be positive")
+	}
+	if c.Service.DefaultPageSize <= 0 {
+		return fmt.Errorf("DEFAULT_PAGE_SIZE must be positive")
+	}
+	if c.Service.MaxPageSize <= 0 {
+		return fmt.Errorf("MAX_PAGE_SIZE must be positive")
+	}
+	if c.Service.MaxPageSize < c.Service.DefaultPageSize {
+		return fmt.Errorf("MAX_PAGE_SIZE must be >= DEFAULT_PAGE_SIZE")
+	}
+
+	// Redis Configuration
+	if c.Redis.URL == "" {
+		return fmt.Errorf("REDIS_URL is required")
+	}
+
+	// User Service Configuration
+	if c.UserService.URL == "" {
+		return fmt.Errorf("USER_SERVICE_URL is required")
+	}
+
 	return nil
 }
 

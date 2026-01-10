@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -143,14 +144,23 @@ type UploadPart struct {
 
 // InitiateUpload starts a new video upload and returns presigned URLs
 func (s *VideoService) InitiateUpload(ctx context.Context, input InitiateUploadInput) (*InitiateUploadOutput, error) {
-	// Validate content type
-	if !AllowedVideoContentTypes[input.ContentType] {
-		return nil, errutil.ErrInvalidContentType
+	// Validate all input parameters
+	if err := ValidateUploadInput(
+		input.Filename,
+		input.FileSize,
+		input.ContentType,
+		input.Description,
+		input.Hashtags,
+		s.config.MaxVideoSize,
+	); err != nil {
+		return nil, err
 	}
 
-	// Validate file size
-	if input.FileSize > s.config.MaxVideoSize {
-		return nil, errutil.ErrFileTooLarge
+	// Validate visibility if provided
+	if input.Visibility != "" {
+		if err := ValidateVisibility(input.Visibility); err != nil {
+			return nil, err
+		}
 	}
 
 	// Set defaults
@@ -159,11 +169,18 @@ func (s *VideoService) InitiateUpload(ctx context.Context, input InitiateUploadI
 		visibility = models.VideoVisibilityPublic
 	}
 
+	// Sanitize description if provided
+	var sanitizedDesc *string
+	if input.Description != nil {
+		sanitized := SanitizeDescription(*input.Description)
+		sanitizedDesc = &sanitized
+	}
+
 	// Create video record
 	video := &models.Video{
 		ID:           uuid.New(),
 		UserID:       input.UserID,
-		Description:  input.Description,
+		Description:  sanitizedDesc,
 		Status:       models.VideoStatusPending,
 		Visibility:   visibility,
 		SoundID:      input.SoundID,
@@ -183,18 +200,19 @@ func (s *VideoService) InitiateUpload(ctx context.Context, input InitiateUploadI
 		return nil, fmt.Errorf("failed to create video: %w", err)
 	}
 
-	// Process hashtags
+	// Process hashtags (non-critical, log but don't fail)
 	if len(input.Hashtags) > 0 {
 		if err := s.setVideoHashtags(ctx, video.ID, input.Hashtags); err != nil {
-			// Log error but don't fail the upload
-			fmt.Printf("Warning: failed to set hashtags: %v\n", err)
+			slog.Warn("Failed to set hashtags",
+				"video_id", video.ID,
+				"error", err)
 		}
 	}
 
 	// Generate presigned upload URL
 	uploadResult, err := s.s3Client.GenerateVideoUploadURL(ctx, video.ID, input.Filename, input.ContentType, input.FileSize)
 	if err != nil {
-		// Cleanup: delete video record on failure
+		// Cleanup: delete video record since we can't provide upload URL
 		s.videoRepo.HardDelete(ctx, video.ID)
 		return nil, fmt.Errorf("failed to generate upload URL: %w", err)
 	}
@@ -218,7 +236,7 @@ func (s *VideoService) InitiateUpload(ctx context.Context, input InitiateUploadI
 	}
 
 	if err := s.uploadSessionRepo.Create(ctx, session); err != nil {
-		// Cleanup
+		// Cleanup: delete video record since we can't track upload session
 		s.videoRepo.HardDelete(ctx, video.ID)
 		return nil, fmt.Errorf("failed to create upload session: %w", err)
 	}
@@ -343,6 +361,7 @@ func (s *VideoService) ConfirmUpload(ctx context.Context, input ConfirmUploadInp
 		ProcessingStatus: models.ProcessingStatusPending,
 	}
 
+	// Create video file record
 	if err := s.videoFileRepo.Create(ctx, videoFile); err != nil {
 		return nil, fmt.Errorf("failed to create video file record: %w", err)
 	}
@@ -350,13 +369,16 @@ func (s *VideoService) ConfirmUpload(ctx context.Context, input ConfirmUploadInp
 	// Update video status to processing
 	video.Status = models.VideoStatusProcessing
 	if err := s.videoRepo.UpdateStatus(ctx, video.ID, models.VideoStatusProcessing); err != nil {
+		// Cleanup: delete video file record since status update failed
+		s.videoFileRepo.Delete(ctx, videoFile.ID)
 		return nil, fmt.Errorf("failed to update video status: %w", err)
 	}
 
-	// Update upload session status
+	// Update upload session status (non-critical, log but don't fail)
 	if err := s.uploadSessionRepo.UpdateStatus(ctx, session.ID, models.UploadSessionStatusCompleted); err != nil {
-		// Log but don't fail
-		fmt.Printf("Warning: failed to update upload session status: %v\n", err)
+		slog.Warn("Failed to update upload session status",
+			"session_id", session.ID,
+			"error", err)
 	}
 
 	// Publish processing event to Kafka
@@ -373,8 +395,15 @@ func (s *VideoService) ConfirmUpload(ctx context.Context, input ConfirmUploadInp
 	}
 
 	if err := s.kafkaPublisher.PublishVideoUploadCompleted(ctx, event); err != nil {
+		slog.Error("Failed to publish Kafka event",
+			"video_id", video.ID,
+			"event_type", "video.upload.completed",
+			"error", err)
 		// Log but don't fail - video can still be processed later
-		fmt.Printf("Warning: failed to publish processing event: %v\n", err)
+	} else {
+		slog.Info("Published processing event",
+			"video_id", video.ID,
+			"topic", "video-processing")
 	}
 
 	return &ConfirmUploadOutput{
@@ -414,7 +443,10 @@ func (s *VideoService) CancelUpload(ctx context.Context, videoID, userID uuid.UU
 	if session != nil && session.UploadID != "" {
 		if err := s.s3Client.AbortMultipartUpload(ctx, session.S3Bucket, session.S3Key, session.UploadID); err != nil {
 			// Log but continue cleanup
-			fmt.Printf("Warning: failed to abort multipart upload: %v\n", err)
+			slog.Warn("Failed to abort multipart upload",
+				"video_id", videoID,
+				"upload_id", session.UploadID,
+				"error", err)
 		}
 
 		// Update session status
@@ -446,14 +478,23 @@ type UploadVideoDirectInput struct {
 
 // UploadVideoDirect handles server-side video upload (fallback method)
 func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoDirectInput) (*ConfirmUploadOutput, error) {
-	// Validate content type
-	if !AllowedVideoContentTypes[input.ContentType] {
-		return nil, errutil.ErrInvalidContentType
+	// Validate all input parameters
+	if err := ValidateUploadInput(
+		input.Filename,
+		int64(len(input.VideoData)),
+		input.ContentType,
+		input.Description,
+		input.Hashtags,
+		s.config.MaxVideoSize,
+	); err != nil {
+		return nil, err
 	}
 
-	// Validate file size
-	if int64(len(input.VideoData)) > s.config.MaxVideoSize {
-		return nil, errutil.ErrFileTooLarge
+	// Validate visibility if provided
+	if input.Visibility != "" {
+		if err := ValidateVisibility(input.Visibility); err != nil {
+			return nil, err
+		}
 	}
 
 	// Set defaults
@@ -462,11 +503,18 @@ func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoD
 		visibility = models.VideoVisibilityPublic
 	}
 
+	// Sanitize description if provided
+	var sanitizedDesc *string
+	if input.Description != nil {
+		sanitized := SanitizeDescription(*input.Description)
+		sanitizedDesc = &sanitized
+	}
+
 	// Create video record
 	video := &models.Video{
 		ID:           uuid.New(),
 		UserID:       input.UserID,
-		Description:  input.Description,
+		Description:  sanitizedDesc,
 		Status:       models.VideoStatusProcessing,
 		Visibility:   visibility,
 		SoundID:      input.SoundID,
@@ -486,10 +534,12 @@ func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoD
 		return nil, fmt.Errorf("failed to create video: %w", err)
 	}
 
-	// Process hashtags
+	// Process hashtags (non-critical, log but don't fail)
 	if len(input.Hashtags) > 0 {
 		if err := s.setVideoHashtags(ctx, video.ID, input.Hashtags); err != nil {
-			fmt.Printf("Warning: failed to set hashtags: %v\n", err)
+			slog.Warn("Failed to set hashtags",
+				"video_id", video.ID,
+				"error", err)
 		}
 	}
 
@@ -500,7 +550,7 @@ func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoD
 	reader := bytes.NewReader(input.VideoData)
 	etag, err := s.s3Client.UploadObject(ctx, s3Bucket, s3Key, input.ContentType, reader, int64(len(input.VideoData)))
 	if err != nil {
-		// Cleanup
+		// Cleanup: delete video record since upload failed
 		s.videoRepo.HardDelete(ctx, video.ID)
 		return nil, fmt.Errorf("failed to upload video: %w", err)
 	}
@@ -520,6 +570,9 @@ func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoD
 	}
 
 	if err := s.videoFileRepo.Create(ctx, videoFile); err != nil {
+		// Cleanup: delete video record since we can't track the uploaded file
+		s.videoRepo.HardDelete(ctx, video.ID)
+		// Note: S3 cleanup will be handled by periodic orphaned file cleanup job
 		return nil, fmt.Errorf("failed to create video file record: %w", err)
 	}
 
@@ -538,7 +591,15 @@ func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoD
 	}
 
 	if err := s.kafkaPublisher.PublishVideoUploadCompleted(ctx, event); err != nil {
-		fmt.Printf("Warning: failed to publish processing event: %v\n", err)
+		slog.Error("Failed to publish Kafka event",
+			"video_id", video.ID,
+			"event_type", "video.upload.completed",
+			"error", err)
+		// Log but don't fail - video can still be processed later
+	} else {
+		slog.Info("Published processing event",
+			"video_id", video.ID,
+			"topic", "video-processing")
 	}
 
 	return &ConfirmUploadOutput{
@@ -565,14 +626,14 @@ type InitiateThumbnailUploadOutput struct {
 
 // InitiateThumbnailUpload starts a thumbnail upload and returns presigned URL
 func (s *VideoService) InitiateThumbnailUpload(ctx context.Context, input InitiateThumbnailUploadInput) (*InitiateThumbnailUploadOutput, error) {
-	// Validate content type
-	if !AllowedImageContentTypes[input.ContentType] {
-		return nil, errutil.ErrInvalidContentType
-	}
-
-	// Validate file size
-	if input.FileSize > s.config.MaxThumbnailSize {
-		return nil, errutil.ErrFileTooLarge
+	// Validate input parameters
+	if err := ValidateThumbnailInput(
+		input.Filename,
+		input.FileSize,
+		input.ContentType,
+		s.config.MaxThumbnailSize,
+	); err != nil {
+		return nil, err
 	}
 
 	// Get video and verify ownership
@@ -660,7 +721,15 @@ func (s *VideoService) ConfirmThumbnailUpload(ctx context.Context, input Confirm
 	}
 
 	if err := s.kafkaPublisher.PublishThumbnailUploaded(ctx, event); err != nil {
-		fmt.Printf("Warning: failed to publish thumbnail event: %v\n", err)
+		slog.Error("Failed to publish Kafka event",
+			"video_id", input.VideoID,
+			"event_type", "video.thumbnail.uploaded",
+			"error", err)
+		// Log but don't fail - thumbnail is already uploaded
+	} else {
+		slog.Info("Published thumbnail upload event",
+			"video_id", input.VideoID,
+			"topic", "video-processing")
 	}
 
 	// Reload video with files
@@ -678,14 +747,14 @@ type UploadThumbnailDirectInput struct {
 
 // UploadThumbnailDirect handles server-side thumbnail upload (fallback method)
 func (s *VideoService) UploadThumbnailDirect(ctx context.Context, input UploadThumbnailDirectInput) (*models.Video, error) {
-	// Validate content type
-	if !AllowedImageContentTypes[input.ContentType] {
-		return nil, errutil.ErrInvalidContentType
-	}
-
-	// Validate file size
-	if int64(len(input.ThumbnailData)) > s.config.MaxThumbnailSize {
-		return nil, errutil.ErrFileTooLarge
+	// Validate input parameters
+	if err := ValidateThumbnailInput(
+		input.Filename,
+		int64(len(input.ThumbnailData)),
+		input.ContentType,
+		s.config.MaxThumbnailSize,
+	); err != nil {
+		return nil, err
 	}
 
 	// Get video and verify ownership
@@ -773,6 +842,27 @@ type UpdateVideoInput struct {
 
 // UpdateVideo updates a video's metadata
 func (s *VideoService) UpdateVideo(ctx context.Context, input UpdateVideoInput) (*models.Video, error) {
+	// Validate description if provided
+	if input.Description != nil {
+		if err := ValidateDescription(*input.Description); err != nil {
+			return nil, err
+		}
+	}
+
+	// Validate visibility if provided
+	if input.Visibility != nil {
+		if err := ValidateVisibility(*input.Visibility); err != nil {
+			return nil, err
+		}
+	}
+
+	// Validate hashtags if provided
+	if input.Hashtags != nil {
+		if err := ValidateHashtags(input.Hashtags); err != nil {
+			return nil, err
+		}
+	}
+
 	// Get video
 	video, err := s.videoRepo.GetByID(ctx, input.ID)
 	if err != nil {
@@ -789,7 +879,9 @@ func (s *VideoService) UpdateVideo(ctx context.Context, input UpdateVideoInput) 
 
 	// Update fields
 	if input.Description != nil {
-		video.Description = input.Description
+		// Sanitize description to prevent XSS
+		sanitized := SanitizeDescription(*input.Description)
+		video.Description = &sanitized
 	}
 	if input.Visibility != nil {
 		video.Visibility = *input.Visibility
@@ -809,7 +901,9 @@ func (s *VideoService) UpdateVideo(ctx context.Context, input UpdateVideoInput) 
 	// Update hashtags if provided
 	if input.Hashtags != nil {
 		if err := s.setVideoHashtags(ctx, video.ID, input.Hashtags); err != nil {
-			fmt.Printf("Warning: failed to update hashtags: %v\n", err)
+			slog.Warn("Failed to update hashtags",
+				"video_id", video.ID,
+				"error", err)
 		}
 	}
 
@@ -860,7 +954,15 @@ func (s *VideoService) DeleteVideo(ctx context.Context, videoID, userID uuid.UUI
 	}
 
 	if err := s.kafkaPublisher.PublishVideoDeleted(ctx, event); err != nil {
-		fmt.Printf("Warning: failed to publish delete event: %v\n", err)
+		slog.Error("Failed to publish Kafka event",
+			"video_id", videoID,
+			"event_type", "video.deleted",
+			"error", err)
+		// Log but don't fail - cleanup can still be retried
+	} else {
+		slog.Info("Published deletion event",
+			"video_id", videoID,
+			"topic", "video-processing")
 	}
 
 	return nil
@@ -883,11 +985,11 @@ func (s *VideoService) ListUserVideos(ctx context.Context, userID uuid.UUID, req
 		return nil, 0, fmt.Errorf("failed to list user videos: %w", err)
 	}
 
-	// Load relations for each video
-	for _, video := range videos {
-		if err := s.loadVideoRelations(ctx, video); err != nil {
-			fmt.Printf("Warning: failed to load relations for video %s: %v\n", video.ID, err)
-		}
+	// Batch load relations for all videos
+	if err := s.loadMultipleVideoRelations(ctx, videos); err != nil {
+		slog.Warn("Failed to batch load relations",
+			"video_count", len(videos),
+			"error", err)
 	}
 
 	return videos, total, nil
@@ -902,11 +1004,11 @@ func (s *VideoService) ListPublicVideos(ctx context.Context, limit, offset int) 
 		return nil, 0, fmt.Errorf("failed to list public videos: %w", err)
 	}
 
-	// Load relations for each video
-	for _, video := range videos {
-		if err := s.loadVideoRelations(ctx, video); err != nil {
-			fmt.Printf("Warning: failed to load relations for video %s: %v\n", video.ID, err)
-		}
+	// Batch load relations for all videos
+	if err := s.loadMultipleVideoRelations(ctx, videos); err != nil {
+		slog.Warn("Failed to batch load relations",
+			"video_count", len(videos),
+			"error", err)
 	}
 
 	return videos, total, nil
@@ -942,11 +1044,15 @@ func (s *VideoService) GetVideosByHashtag(ctx context.Context, hashtag string, l
 			continue
 		}
 		if video != nil && video.IsPublic() && video.IsReady() {
-			if err := s.loadVideoRelations(ctx, video); err != nil {
-				fmt.Printf("Warning: failed to load relations for video %s: %v\n", video.ID, err)
-			}
 			videos = append(videos, video)
 		}
+	}
+
+	// Batch load relations for all videos
+	if err := s.loadMultipleVideoRelations(ctx, videos); err != nil {
+		slog.Warn("Failed to batch load relations",
+			"video_count", len(videos),
+			"error", err)
 	}
 
 	return videos, total, nil
@@ -961,11 +1067,11 @@ func (s *VideoService) GetVideosByLocation(ctx context.Context, lat, lng, radius
 		return nil, 0, fmt.Errorf("failed to get videos by location: %w", err)
 	}
 
-	// Load relations for each video
-	for _, video := range videos {
-		if err := s.loadVideoRelations(ctx, video); err != nil {
-			fmt.Printf("Warning: failed to load relations for video %s: %v\n", video.ID, err)
-		}
+	// Batch load relations for all videos
+	if err := s.loadMultipleVideoRelations(ctx, videos); err != nil {
+		slog.Warn("Failed to batch load relations",
+			"video_count", len(videos),
+			"error", err)
 	}
 
 	return videos, total, nil
@@ -980,11 +1086,11 @@ func (s *VideoService) SearchVideos(ctx context.Context, query string, limit, of
 		return nil, 0, fmt.Errorf("failed to search videos: %w", err)
 	}
 
-	// Load relations for each video
-	for _, video := range videos {
-		if err := s.loadVideoRelations(ctx, video); err != nil {
-			fmt.Printf("Warning: failed to load relations for video %s: %v\n", video.ID, err)
-		}
+	// Batch load relations for all videos
+	if err := s.loadMultipleVideoRelations(ctx, videos); err != nil {
+		slog.Warn("Failed to batch load relations",
+			"video_count", len(videos),
+			"error", err)
 	}
 
 	return videos, total, nil
@@ -1017,11 +1123,11 @@ func (s *VideoService) GetVideosBySound(ctx context.Context, soundID uuid.UUID, 
 		return nil, nil, 0, fmt.Errorf("failed to get videos by sound: %w", err)
 	}
 
-	// Load relations for each video
-	for _, video := range videos {
-		if err := s.loadVideoRelations(ctx, video); err != nil {
-			fmt.Printf("Warning: failed to load relations for video %s: %v\n", video.ID, err)
-		}
+	// Batch load relations for all videos
+	if err := s.loadMultipleVideoRelations(ctx, videos); err != nil {
+		slog.Warn("Failed to batch load relations",
+			"video_count", len(videos),
+			"error", err)
 	}
 
 	return sound, videos, total, nil
@@ -1261,8 +1367,134 @@ func (s *VideoService) loadVideoRelations(ctx context.Context, video *models.Vid
 		creator, err := s.userClient.GetUserSummary(ctx, video.UserID)
 		if err != nil {
 			// Log but don't fail - video can still be returned without creator info
-			fmt.Printf("Warning: failed to fetch creator for video %s: %v\n", video.ID, err)
+			slog.Warn("Failed to fetch creator for video",
+				"video_id", video.ID,
+				"user_id", video.UserID,
+				"error", err)
 		} else {
+			video.Creator = creator
+		}
+	}
+
+	return nil
+}
+
+// loadMultipleVideoRelations loads relations for multiple videos using batch queries
+// This eliminates N+1 query problem by using a single query per relation type
+func (s *VideoService) loadMultipleVideoRelations(ctx context.Context, videos []*models.Video) error {
+	if len(videos) == 0 {
+		return nil
+	}
+
+	// Collect all video IDs
+	videoIDs := make([]uuid.UUID, len(videos))
+	for i, v := range videos {
+		videoIDs[i] = v.ID
+	}
+
+	// Batch load files
+	filesMap, err := s.videoFileRepo.GetByVideoIDs(ctx, videoIDs)
+	if err != nil {
+		return fmt.Errorf("failed to batch load files: %w", err)
+	}
+
+	// Batch load hashtags
+	hashtagsMap, err := s.videoHashtagRepo.GetHashtagsByVideoIDs(ctx, videoIDs)
+	if err != nil {
+		return fmt.Errorf("failed to batch load hashtags: %w", err)
+	}
+
+	// Batch load mentions
+	mentionsMap, err := s.videoMentionRepo.GetMentionedUserIDsByVideoIDs(ctx, videoIDs)
+	if err != nil {
+		return fmt.Errorf("failed to batch load mentions: %w", err)
+	}
+
+	// Collect unique sound IDs
+	soundIDsMap := make(map[uuid.UUID]bool)
+	for _, v := range videos {
+		if v.SoundID != nil {
+			soundIDsMap[*v.SoundID] = true
+		}
+	}
+	soundIDs := make([]uuid.UUID, 0, len(soundIDsMap))
+	for id := range soundIDsMap {
+		soundIDs = append(soundIDs, id)
+	}
+
+	// Batch load sounds
+	var soundsMap map[uuid.UUID]*models.Sound
+	if len(soundIDs) > 0 {
+		sounds, err := s.soundRepo.ListByIDs(ctx, soundIDs)
+		if err != nil {
+			return fmt.Errorf("failed to batch load sounds: %w", err)
+		}
+		soundsMap = make(map[uuid.UUID]*models.Sound)
+		for _, sound := range sounds {
+			soundsMap[sound.ID] = sound
+		}
+	}
+
+	// Collect unique user IDs for creators
+	userIDsMap := make(map[uuid.UUID]bool)
+	for _, v := range videos {
+		userIDsMap[v.UserID] = true
+	}
+	userIDs := make([]uuid.UUID, 0, len(userIDsMap))
+	for id := range userIDsMap {
+		userIDs = append(userIDs, id)
+	}
+
+	// Batch load creators from User Service
+	var creatorsMap map[uuid.UUID]*models.UserSummary
+	if s.userClient != nil && len(userIDs) > 0 {
+		creators, err := s.userClient.GetUserSummaries(ctx, userIDs)
+		if err != nil {
+			// Log but don't fail - videos can still be returned without creator info
+			slog.Warn("Failed to batch fetch creators",
+				"user_count", len(userIDs),
+				"error", err)
+		} else {
+			creatorsMap = creators
+		}
+	}
+
+	// Map loaded data back to videos
+	for _, video := range videos {
+		// Assign files
+		if files, ok := filesMap[video.ID]; ok {
+			video.Files = files
+		}
+
+		// Assign sound
+		if video.SoundID != nil {
+			if sound, ok := soundsMap[*video.SoundID]; ok {
+				video.Sound = sound
+			}
+		}
+
+		// Assign hashtags
+		if hashtags, ok := hashtagsMap[video.ID]; ok {
+			video.Hashtags = make([]string, len(hashtags))
+			for i, h := range hashtags {
+				video.Hashtags[i] = h.Name
+			}
+		} else {
+			video.Hashtags = []string{}
+		}
+
+		// Assign mentions
+		if mentionIDs, ok := mentionsMap[video.ID]; ok {
+			video.Mentions = make([]string, len(mentionIDs))
+			for i, id := range mentionIDs {
+				video.Mentions[i] = id.String()
+			}
+		} else {
+			video.Mentions = []string{}
+		}
+
+		// Assign creator
+		if creator, ok := creatorsMap[video.UserID]; ok {
 			video.Creator = creator
 		}
 	}

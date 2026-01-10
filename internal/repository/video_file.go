@@ -81,6 +81,28 @@ func (r *VideoFileRepository) GetByVideoID(ctx context.Context, videoID uuid.UUI
 	return files, nil
 }
 
+// GetByVideoIDs retrieves files for multiple videos in a single query
+func (r *VideoFileRepository) GetByVideoIDs(ctx context.Context, videoIDs []uuid.UUID) (map[uuid.UUID][]*models.VideoFile, error) {
+	if len(videoIDs) == 0 {
+		return make(map[uuid.UUID][]*models.VideoFile), nil
+	}
+
+	query := `SELECT * FROM video_files WHERE video_id = ANY($1) ORDER BY video_id, created_at`
+
+	var files []*models.VideoFile
+	if err := r.db.SelectContext(ctx, &files, query, videoIDs); err != nil {
+		return nil, fmt.Errorf("failed to get video files: %w", err)
+	}
+
+	// Group files by video ID
+	result := make(map[uuid.UUID][]*models.VideoFile)
+	for _, file := range files {
+		result[file.VideoID] = append(result[file.VideoID], file)
+	}
+
+	return result, nil
+}
+
 // GetByVideoIDAndType retrieves files of a specific type for a video
 func (r *VideoFileRepository) GetByVideoIDAndType(ctx context.Context, videoID uuid.UUID, fileType string) ([]*models.VideoFile, error) {
 	query := `SELECT * FROM video_files WHERE video_id = $1 AND file_type = $2 ORDER BY created_at`
