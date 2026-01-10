@@ -1,0 +1,1058 @@
+package handler
+
+import (
+	"context"
+	"fmt"
+
+	"connectrpc.com/connect"
+	"github.com/google/uuid"
+
+	"vihi-video-service/internal/models"
+	"vihi-video-service/internal/service"
+	"vihi-video-service/pkg/errutil"
+
+	commonv1 "git.xsenth.com/neosenth/vihi-gen-go/common/v1"
+	videov1 "git.xsenth.com/neosenth/vihi-gen-go/video/v1"
+	"git.xsenth.com/neosenth/vihi-gen-go/video/v1/videov1connect"
+)
+
+// VideoServiceHandler implements the VideoService RPC handlers
+type VideoServiceHandler struct {
+	videoService *service.VideoService
+}
+
+// NewVideoServiceHandler creates a new video service handler
+func NewVideoServiceHandler(videoService *service.VideoService) *VideoServiceHandler {
+	return &VideoServiceHandler{
+		videoService: videoService,
+	}
+}
+
+// Ensure we implement the interface
+var _ videov1connect.VideoServiceHandler = (*VideoServiceHandler)(nil)
+
+// getUserIDFromContext extracts the user ID from the request context
+// This should be set by the auth middleware
+func getUserIDFromContext(ctx context.Context) (uuid.UUID, error) {
+	// The auth middleware should set this header
+	userIDStr := ""
+	if md, ok := ctx.Value("user_id").(string); ok {
+		userIDStr = md
+	}
+
+	if userIDStr == "" {
+		return uuid.Nil, errutil.ErrUnauthorized
+	}
+
+	userID, err := uuid.Parse(userIDStr)
+	if err != nil {
+		return uuid.Nil, errutil.ErrUnauthorized
+	}
+
+	return userID, nil
+}
+
+// optionalUserIDFromContext extracts the user ID if present, but doesn't require it
+func optionalUserIDFromContext(ctx context.Context) *uuid.UUID {
+	userID, err := getUserIDFromContext(ctx)
+	if err != nil {
+		return nil
+	}
+	return &userID
+}
+
+// InitiateUpload initiates a video upload and returns presigned URLs
+func (h *VideoServiceHandler) InitiateUpload(
+	ctx context.Context,
+	req *connect.Request[videov1.InitiateUploadRequest],
+) (*connect.Response[videov1.InitiateUploadResponse], error) {
+	userID, err := getUserIDFromContext(ctx)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	// Build input
+	input := service.InitiateUploadInput{
+		UserID:      userID,
+		Filename:    req.Msg.GetFilename(),
+		FileSize:    req.Msg.GetFileSize(),
+		ContentType: req.Msg.GetContentType(),
+		Hashtags:    req.Msg.GetHashtags(),
+		Mentions:    req.Msg.GetMentions(),
+	}
+
+	if req.Msg.Description != nil {
+		input.Description = req.Msg.Description
+	}
+	if req.Msg.Visibility != nil {
+		input.Visibility = visibilityToString(*req.Msg.Visibility)
+	}
+	if req.Msg.GetLocation() != nil {
+		input.Location = &models.Location{
+			Latitude:  req.Msg.GetLocation().GetLatitude(),
+			Longitude: req.Msg.GetLocation().GetLongitude(),
+			PlaceName: req.Msg.GetLocation().GetPlaceName(),
+			PlaceID:   req.Msg.GetLocation().GetPlaceId(),
+		}
+	}
+	if req.Msg.SoundId != nil {
+		soundID, err := uuid.Parse(*req.Msg.SoundId)
+		if err == nil {
+			input.SoundID = &soundID
+		}
+	}
+	if req.Msg.SoundStartMs != nil {
+		input.SoundStartMs = req.Msg.SoundStartMs
+	}
+
+	output, err := h.videoService.InitiateUpload(ctx, input)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	// Build response
+	resp := &videov1.InitiateUploadResponse{
+		VideoId:     output.VideoID.String(),
+		UploadUrl:   output.UploadURL,
+		UploadId:    output.UploadID,
+		Headers:     output.Headers,
+		ExpiresAt:   output.ExpiresAt.Unix(),
+		IsMultipart: output.IsMultipart,
+	}
+
+	if output.IsMultipart {
+		resp.Parts = make([]*videov1.UploadPart, len(output.Parts))
+		for i, p := range output.Parts {
+			resp.Parts[i] = &videov1.UploadPart{
+				PartNumber: p.PartNumber,
+				UploadUrl:  p.UploadURL,
+				StartByte:  p.StartByte,
+				EndByte:    p.EndByte,
+			}
+		}
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// ConfirmUpload confirms that a video was uploaded
+func (h *VideoServiceHandler) ConfirmUpload(
+	ctx context.Context,
+	req *connect.Request[videov1.ConfirmUploadRequest],
+) (*connect.Response[videov1.ConfirmUploadResponse], error) {
+	userID, err := getUserIDFromContext(ctx)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	videoID, err := uuid.Parse(req.Msg.GetVideoId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid video_id")
+	}
+
+	// Build parts
+	parts := make([]service.CompletedPart, len(req.Msg.GetParts()))
+	for i, p := range req.Msg.GetParts() {
+		parts[i] = service.CompletedPart{
+			PartNumber: p.GetPartNumber(),
+			ETag:       p.GetEtag(),
+		}
+	}
+
+	input := service.ConfirmUploadInput{
+		VideoID: videoID,
+		UserID:  userID,
+		ETag:    req.Msg.GetEtag(),
+		Parts:   parts,
+	}
+
+	output, err := h.videoService.ConfirmUpload(ctx, input)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.ConfirmUploadResponse{
+		Video:           videoToProto(output.Video),
+		ProcessingJobId: output.ProcessingJobID,
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// CancelUpload cancels an in-progress upload
+func (h *VideoServiceHandler) CancelUpload(
+	ctx context.Context,
+	req *connect.Request[videov1.CancelUploadRequest],
+) (*connect.Response[videov1.CancelUploadResponse], error) {
+	userID, err := getUserIDFromContext(ctx)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	videoID, err := uuid.Parse(req.Msg.GetVideoId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid video_id")
+	}
+
+	if err := h.videoService.CancelUpload(ctx, videoID, userID); err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	return connect.NewResponse(&videov1.CancelUploadResponse{
+		Success: true,
+	}), nil
+}
+
+// UploadVideoDirect handles direct video upload (fallback)
+func (h *VideoServiceHandler) UploadVideoDirect(
+	ctx context.Context,
+	req *connect.Request[videov1.UploadVideoDirectRequest],
+) (*connect.Response[videov1.UploadVideoDirectResponse], error) {
+	userID, err := getUserIDFromContext(ctx)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	input := service.UploadVideoDirectInput{
+		UserID:      userID,
+		VideoData:   req.Msg.GetVideoData(),
+		Filename:    req.Msg.GetFilename(),
+		ContentType: req.Msg.GetContentType(),
+		Hashtags:    req.Msg.GetHashtags(),
+		Mentions:    req.Msg.GetMentions(),
+	}
+
+	if req.Msg.Description != nil {
+		input.Description = req.Msg.Description
+	}
+	if req.Msg.Visibility != nil {
+		input.Visibility = visibilityToString(*req.Msg.Visibility)
+	}
+	if req.Msg.GetLocation() != nil {
+		input.Location = &models.Location{
+			Latitude:  req.Msg.GetLocation().GetLatitude(),
+			Longitude: req.Msg.GetLocation().GetLongitude(),
+			PlaceName: req.Msg.GetLocation().GetPlaceName(),
+			PlaceID:   req.Msg.GetLocation().GetPlaceId(),
+		}
+	}
+	if req.Msg.SoundId != nil {
+		soundID, err := uuid.Parse(*req.Msg.SoundId)
+		if err == nil {
+			input.SoundID = &soundID
+		}
+	}
+	if req.Msg.SoundStartMs != nil {
+		input.SoundStartMs = req.Msg.SoundStartMs
+	}
+
+	output, err := h.videoService.UploadVideoDirect(ctx, input)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.UploadVideoDirectResponse{
+		Video:           videoToProto(output.Video),
+		ProcessingJobId: output.ProcessingJobID,
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// InitiateThumbnailUpload initiates a thumbnail upload
+func (h *VideoServiceHandler) InitiateThumbnailUpload(
+	ctx context.Context,
+	req *connect.Request[videov1.InitiateThumbnailUploadRequest],
+) (*connect.Response[videov1.InitiateThumbnailUploadResponse], error) {
+	userID, err := getUserIDFromContext(ctx)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	videoID, err := uuid.Parse(req.Msg.GetVideoId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid video_id")
+	}
+
+	input := service.InitiateThumbnailUploadInput{
+		VideoID:     videoID,
+		UserID:      userID,
+		Filename:    req.Msg.GetFilename(),
+		FileSize:    req.Msg.GetFileSize(),
+		ContentType: req.Msg.GetContentType(),
+	}
+
+	output, err := h.videoService.InitiateThumbnailUpload(ctx, input)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.InitiateThumbnailUploadResponse{
+		UploadUrl: output.UploadURL,
+		Headers:   output.Headers,
+		ExpiresAt: output.ExpiresAt.Unix(),
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// ConfirmThumbnailUpload confirms a thumbnail upload
+func (h *VideoServiceHandler) ConfirmThumbnailUpload(
+	ctx context.Context,
+	req *connect.Request[videov1.ConfirmThumbnailUploadRequest],
+) (*connect.Response[videov1.ConfirmThumbnailUploadResponse], error) {
+	userID, err := getUserIDFromContext(ctx)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	videoID, err := uuid.Parse(req.Msg.GetVideoId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid video_id")
+	}
+
+	input := service.ConfirmThumbnailUploadInput{
+		VideoID: videoID,
+		UserID:  userID,
+		ETag:    req.Msg.GetEtag(),
+	}
+
+	video, err := h.videoService.ConfirmThumbnailUpload(ctx, input)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.ConfirmThumbnailUploadResponse{
+		Video: videoToProto(video),
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// UploadThumbnailDirect handles direct thumbnail upload (fallback)
+func (h *VideoServiceHandler) UploadThumbnailDirect(
+	ctx context.Context,
+	req *connect.Request[videov1.UploadThumbnailDirectRequest],
+) (*connect.Response[videov1.UploadThumbnailDirectResponse], error) {
+	userID, err := getUserIDFromContext(ctx)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	videoID, err := uuid.Parse(req.Msg.GetVideoId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid video_id")
+	}
+
+	input := service.UploadThumbnailDirectInput{
+		VideoID:       videoID,
+		UserID:        userID,
+		ThumbnailData: req.Msg.GetThumbnailData(),
+		Filename:      req.Msg.GetFilename(),
+		ContentType:   req.Msg.GetContentType(),
+	}
+
+	video, err := h.videoService.UploadThumbnailDirect(ctx, input)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.UploadThumbnailDirectResponse{
+		Video: videoToProto(video),
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// GetVideo retrieves a video by ID
+func (h *VideoServiceHandler) GetVideo(
+	ctx context.Context,
+	req *connect.Request[videov1.GetVideoRequest],
+) (*connect.Response[videov1.GetVideoResponse], error) {
+	videoID, err := uuid.Parse(req.Msg.GetId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid video id")
+	}
+
+	userID := optionalUserIDFromContext(ctx)
+
+	video, err := h.videoService.GetVideoByID(ctx, videoID, userID)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.GetVideoResponse{
+		Video: videoToProto(video),
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// UpdateVideo updates a video's metadata
+func (h *VideoServiceHandler) UpdateVideo(
+	ctx context.Context,
+	req *connect.Request[videov1.UpdateVideoRequest],
+) (*connect.Response[videov1.UpdateVideoResponse], error) {
+	userID, err := getUserIDFromContext(ctx)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	videoID, err := uuid.Parse(req.Msg.GetId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid video id")
+	}
+
+	input := service.UpdateVideoInput{
+		ID:       videoID,
+		UserID:   userID,
+		Hashtags: req.Msg.GetHashtags(),
+		Mentions: req.Msg.GetMentions(),
+	}
+
+	if req.Msg.Description != nil {
+		input.Description = req.Msg.Description
+	}
+	if req.Msg.Visibility != nil {
+		visibility := visibilityToString(*req.Msg.Visibility)
+		input.Visibility = &visibility
+	}
+	if req.Msg.GetLocation() != nil {
+		input.Location = &models.Location{
+			Latitude:  req.Msg.GetLocation().GetLatitude(),
+			Longitude: req.Msg.GetLocation().GetLongitude(),
+			PlaceName: req.Msg.GetLocation().GetPlaceName(),
+			PlaceID:   req.Msg.GetLocation().GetPlaceId(),
+		}
+	}
+
+	video, err := h.videoService.UpdateVideo(ctx, input)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.UpdateVideoResponse{
+		Video: videoToProto(video),
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// DeleteVideo deletes a video
+func (h *VideoServiceHandler) DeleteVideo(
+	ctx context.Context,
+	req *connect.Request[videov1.DeleteVideoRequest],
+) (*connect.Response[videov1.DeleteVideoResponse], error) {
+	userID, err := getUserIDFromContext(ctx)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	videoID, err := uuid.Parse(req.Msg.GetId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid video id")
+	}
+
+	if err := h.videoService.DeleteVideo(ctx, videoID, userID); err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	return connect.NewResponse(&videov1.DeleteVideoResponse{
+		Success: true,
+	}), nil
+}
+
+// GetUserVideos retrieves videos for a specific user
+func (h *VideoServiceHandler) GetUserVideos(
+	ctx context.Context,
+	req *connect.Request[videov1.GetUserVideosRequest],
+) (*connect.Response[videov1.GetUserVideosResponse], error) {
+	userID, err := uuid.Parse(req.Msg.GetUserId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid user_id")
+	}
+
+	requestingUserID := optionalUserIDFromContext(ctx)
+
+	var visibility *string
+	if req.Msg.Visibility != nil {
+		v := visibilityToString(*req.Msg.Visibility)
+		visibility = &v
+	}
+
+	limit, offset := paginationFromRequest(req.Msg.GetPagination())
+
+	videos, total, err := h.videoService.ListUserVideos(ctx, userID, requestingUserID, visibility, limit, offset)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.GetUserVideosResponse{
+		Videos:     videosToProto(videos),
+		Pagination: paginationResponse(limit, offset, total),
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// ListVideos lists public videos
+func (h *VideoServiceHandler) ListVideos(
+	ctx context.Context,
+	req *connect.Request[videov1.ListVideosRequest],
+) (*connect.Response[videov1.ListVideosResponse], error) {
+	limit, offset := paginationFromRequest(req.Msg.GetPagination())
+
+	videos, total, err := h.videoService.ListPublicVideos(ctx, limit, offset)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.ListVideosResponse{
+		Videos:     videosToProto(videos),
+		Pagination: paginationResponse(limit, offset, total),
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// GetVideosByHashtag retrieves videos with a specific hashtag
+func (h *VideoServiceHandler) GetVideosByHashtag(
+	ctx context.Context,
+	req *connect.Request[videov1.GetVideosByHashtagRequest],
+) (*connect.Response[videov1.GetVideosByHashtagResponse], error) {
+	limit, offset := paginationFromRequest(req.Msg.GetPagination())
+
+	videos, total, err := h.videoService.GetVideosByHashtag(ctx, req.Msg.GetHashtag(), limit, offset)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.GetVideosByHashtagResponse{
+		Videos:      videosToProto(videos),
+		Pagination:  paginationResponse(limit, offset, total),
+		TotalVideos: total,
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// GetVideosByLocation retrieves videos near a location
+func (h *VideoServiceHandler) GetVideosByLocation(
+	ctx context.Context,
+	req *connect.Request[videov1.GetVideosByLocationRequest],
+) (*connect.Response[videov1.GetVideosByLocationResponse], error) {
+	limit, offset := paginationFromRequest(req.Msg.GetPagination())
+
+	videos, total, err := h.videoService.GetVideosByLocation(
+		ctx,
+		req.Msg.GetLatitude(),
+		req.Msg.GetLongitude(),
+		req.Msg.GetRadiusKm(),
+		limit,
+		offset,
+	)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.GetVideosByLocationResponse{
+		Videos:     videosToProto(videos),
+		Pagination: paginationResponse(limit, offset, total),
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// SearchVideos searches videos
+func (h *VideoServiceHandler) SearchVideos(
+	ctx context.Context,
+	req *connect.Request[videov1.SearchVideosRequest],
+) (*connect.Response[videov1.SearchVideosResponse], error) {
+	limit, offset := paginationFromRequest(req.Msg.GetPagination())
+
+	videos, total, err := h.videoService.SearchVideos(ctx, req.Msg.GetQuery(), limit, offset)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.SearchVideosResponse{
+		Videos:     videosToProto(videos),
+		Pagination: paginationResponse(limit, offset, total),
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// GetSound retrieves a sound by ID
+func (h *VideoServiceHandler) GetSound(
+	ctx context.Context,
+	req *connect.Request[videov1.GetSoundRequest],
+) (*connect.Response[videov1.GetSoundResponse], error) {
+	soundID, err := uuid.Parse(req.Msg.GetId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid sound id")
+	}
+
+	sound, err := h.videoService.GetSound(ctx, soundID)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.GetSoundResponse{
+		Sound: soundToProto(sound),
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// GetVideosBySound retrieves videos using a specific sound
+func (h *VideoServiceHandler) GetVideosBySound(
+	ctx context.Context,
+	req *connect.Request[videov1.GetVideosBySoundRequest],
+) (*connect.Response[videov1.GetVideosBySoundResponse], error) {
+	soundID, err := uuid.Parse(req.Msg.GetSoundId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid sound_id")
+	}
+
+	limit, offset := paginationFromRequest(req.Msg.GetPagination())
+
+	sound, videos, total, err := h.videoService.GetVideosBySound(ctx, soundID, limit, offset)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.GetVideosBySoundResponse{
+		Sound:      soundToProto(sound),
+		Videos:     videosToProto(videos),
+		Pagination: paginationResponse(limit, offset, total),
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// GetTrendingSounds retrieves trending sounds
+func (h *VideoServiceHandler) GetTrendingSounds(
+	ctx context.Context,
+	req *connect.Request[videov1.GetTrendingSoundsRequest],
+) (*connect.Response[videov1.GetTrendingSoundsResponse], error) {
+	sounds, err := h.videoService.GetTrendingSounds(ctx, int(req.Msg.GetLimit()))
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.GetTrendingSoundsResponse{
+		Sounds: soundsToProto(sounds),
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// SearchSounds searches sounds
+func (h *VideoServiceHandler) SearchSounds(
+	ctx context.Context,
+	req *connect.Request[videov1.SearchSoundsRequest],
+) (*connect.Response[videov1.SearchSoundsResponse], error) {
+	limit, offset := paginationFromRequest(req.Msg.GetPagination())
+
+	sounds, total, err := h.videoService.SearchSounds(ctx, req.Msg.GetQuery(), limit, offset)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.SearchSoundsResponse{
+		Sounds:     soundsToProto(sounds),
+		Pagination: paginationResponse(limit, offset, total),
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// GetProcessingStatus retrieves processing status
+func (h *VideoServiceHandler) GetProcessingStatus(
+	ctx context.Context,
+	req *connect.Request[videov1.GetProcessingStatusRequest],
+) (*connect.Response[videov1.GetProcessingStatusResponse], error) {
+	userID, err := getUserIDFromContext(ctx)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	videoID, err := uuid.Parse(req.Msg.GetVideoId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid video_id")
+	}
+
+	status, err := h.videoService.GetProcessingStatus(ctx, videoID, userID)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.GetProcessingStatusResponse{
+		VideoId:      status.VideoID.String(),
+		Status:       statusToProto(status.Status),
+		Progress:     status.Progress,
+		ErrorMessage: status.ErrorMessage,
+		Files:        videoFilesToProto(status.Files),
+		StartedAt:    status.StartedAt.Unix(),
+	}
+
+	if status.CompletedAt != nil {
+		resp.CompletedAt = status.CompletedAt.Unix()
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// GetPlaybackURLs retrieves playback URLs
+func (h *VideoServiceHandler) GetPlaybackURLs(
+	ctx context.Context,
+	req *connect.Request[videov1.GetPlaybackURLsRequest],
+) (*connect.Response[videov1.GetPlaybackURLsResponse], error) {
+	videoID, err := uuid.Parse(req.Msg.GetVideoId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid video_id")
+	}
+
+	userID := optionalUserIDFromContext(ctx)
+
+	urls, err := h.videoService.GetPlaybackURLs(ctx, videoID, userID)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	qualities := make([]*videov1.VideoQuality, len(urls.Qualities))
+	for i, q := range urls.Qualities {
+		qualities[i] = &videov1.VideoQuality{
+			Quality:  q.Quality,
+			Url:      q.URL,
+			Width:    q.Width,
+			Height:   q.Height,
+			Bitrate:  q.Bitrate,
+			FileSize: q.FileSize,
+		}
+	}
+
+	resp := &videov1.GetPlaybackURLsResponse{
+		VideoId:      urls.VideoID.String(),
+		Qualities:    qualities,
+		HlsUrl:       urls.HLSURL,
+		ThumbnailUrl: urls.ThumbnailURL,
+		PreviewUrl:   urls.PreviewURL,
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// GetVideoStats retrieves video stats
+func (h *VideoServiceHandler) GetVideoStats(
+	ctx context.Context,
+	req *connect.Request[videov1.GetVideoStatsRequest],
+) (*connect.Response[videov1.GetVideoStatsResponse], error) {
+	videoID, err := uuid.Parse(req.Msg.GetId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid video id")
+	}
+
+	userID := optionalUserIDFromContext(ctx)
+
+	video, err := h.videoService.GetVideoByID(ctx, videoID, userID)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.GetVideoStatsResponse{
+		ViewCount:    video.ViewCount,
+		LikeCount:    video.LikeCount,
+		CommentCount: video.CommentCount,
+		ShareCount:   video.ShareCount,
+		SaveCount:    video.SaveCount,
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
+// IncrementViewCount increments the view count
+func (h *VideoServiceHandler) IncrementViewCount(
+	ctx context.Context,
+	req *connect.Request[videov1.IncrementViewCountRequest],
+) (*connect.Response[videov1.IncrementViewCountResponse], error) {
+	videoID, err := uuid.Parse(req.Msg.GetVideoId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid video_id")
+	}
+
+	var viewerID *uuid.UUID
+	if req.Msg.GetViewerId() != "" {
+		id, err := uuid.Parse(req.Msg.GetViewerId())
+		if err == nil {
+			viewerID = &id
+		}
+	}
+
+	count, err := h.videoService.IncrementViewCount(ctx, videoID, viewerID)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	return connect.NewResponse(&videov1.IncrementViewCountResponse{
+		ViewCount: count,
+	}), nil
+}
+
+// Helper functions for proto conversion
+
+func videoToProto(v *models.Video) *videov1.Video {
+	if v == nil {
+		return nil
+	}
+
+	proto := &videov1.Video{
+		Id:           v.ID.String(),
+		UserId:       v.UserID.String(),
+		Status:       statusToProto(v.Status),
+		Visibility:   visibilityToProto(v.Visibility),
+		ViewCount:    v.ViewCount,
+		LikeCount:    v.LikeCount,
+		CommentCount: v.CommentCount,
+		ShareCount:   v.ShareCount,
+		SaveCount:    v.SaveCount,
+		CreatedAt:    v.CreatedAt.Unix(),
+		UpdatedAt:    v.UpdatedAt.Unix(),
+		Hashtags:     v.Hashtags,
+		Mentions:     v.Mentions,
+	}
+
+	if v.Description != nil {
+		proto.Description = *v.Description
+	}
+	if v.DurationMs != nil {
+		proto.DurationMs = *v.DurationMs
+	}
+	if v.PublishedAt != nil {
+		proto.PublishedAt = v.PublishedAt.Unix()
+	}
+
+	// Set URLs from files
+	proto.ThumbnailUrl = v.GetThumbnailURL()
+	proto.VideoUrl = v.GetVideoURL()
+
+	// Set location if available
+	if v.LocationLat != nil && v.LocationLng != nil {
+		proto.Location = &videov1.Location{
+			Latitude:  *v.LocationLat,
+			Longitude: *v.LocationLng,
+		}
+		if v.PlaceName != nil {
+			proto.Location.PlaceName = *v.PlaceName
+		}
+		if v.PlaceID != nil {
+			proto.Location.PlaceId = *v.PlaceID
+		}
+	}
+
+	// Set sound if available
+	if v.Sound != nil {
+		proto.Sound = soundToProto(v.Sound)
+	}
+
+	// Set creator if available
+	if v.Creator != nil {
+		proto.Creator = &videov1.UserSummary{
+			Id:        v.Creator.ID.String(),
+			Username:  v.Creator.Username,
+			AvatarUrl: v.Creator.AvatarURL,
+		}
+	}
+
+	// Set quality options
+	qualities := make([]*videov1.VideoQuality, 0)
+	for _, f := range v.Files {
+		if f.FileType == models.FileTypeProgressive || f.FileType == models.FileTypeSource {
+			q := &videov1.VideoQuality{
+				Url: f.GetPublicURL(),
+			}
+			if f.Quality != nil {
+				q.Quality = *f.Quality
+			}
+			if f.Width != nil {
+				q.Width = *f.Width
+			}
+			if f.Height != nil {
+				q.Height = *f.Height
+			}
+			if f.Bitrate != nil {
+				q.Bitrate = *f.Bitrate
+			}
+			if f.FileSize != nil {
+				q.FileSize = *f.FileSize
+			}
+			qualities = append(qualities, q)
+		}
+	}
+	proto.Qualities = qualities
+
+	return proto
+}
+
+func videosToProto(videos []*models.Video) []*videov1.Video {
+	result := make([]*videov1.Video, len(videos))
+	for i, v := range videos {
+		result[i] = videoToProto(v)
+	}
+	return result
+}
+
+func soundToProto(s *models.Sound) *videov1.Sound {
+	if s == nil {
+		return nil
+	}
+
+	proto := &videov1.Sound{
+		Id:         s.ID.String(),
+		Title:      s.Title,
+		AudioUrl:   s.GetAudioURL(),
+		UseCount:   s.UseCount,
+		IsOriginal: s.IsOriginal,
+		CoverUrl:   s.GetCoverURL(),
+		CreatedAt:  s.CreatedAt.Unix(),
+	}
+
+	if s.Artist != nil {
+		proto.Artist = *s.Artist
+	}
+	if s.OriginalVideoID != nil {
+		proto.OriginalVideoId = s.OriginalVideoID.String()
+	}
+	if s.DurationMs != nil {
+		proto.DurationMs = *s.DurationMs
+	}
+
+	return proto
+}
+
+func soundsToProto(sounds []*models.Sound) []*videov1.Sound {
+	result := make([]*videov1.Sound, len(sounds))
+	for i, s := range sounds {
+		result[i] = soundToProto(s)
+	}
+	return result
+}
+
+func videoFilesToProto(files []*models.VideoFile) []*videov1.VideoFile {
+	result := make([]*videov1.VideoFile, len(files))
+	for i, f := range files {
+		result[i] = &videov1.VideoFile{
+			Id:               f.ID.String(),
+			VideoId:          f.VideoID.String(),
+			FileType:         f.FileType,
+			S3Bucket:         f.S3Bucket,
+			S3Key:            f.S3Key,
+			ProcessingStatus: f.ProcessingStatus,
+			CreatedAt:        f.CreatedAt.Unix(),
+		}
+		if f.Quality != nil {
+			result[i].Quality = *f.Quality
+		}
+		if f.FileSize != nil {
+			result[i].FileSize = *f.FileSize
+		}
+		if f.MimeType != nil {
+			result[i].MimeType = *f.MimeType
+		}
+		if f.Width != nil {
+			result[i].Width = *f.Width
+		}
+		if f.Height != nil {
+			result[i].Height = *f.Height
+		}
+	}
+	return result
+}
+
+func statusToProto(status string) videov1.VideoStatus {
+	switch status {
+	case models.VideoStatusPending:
+		return videov1.VideoStatus_VIDEO_STATUS_PENDING
+	case models.VideoStatusUploading:
+		return videov1.VideoStatus_VIDEO_STATUS_UPLOADING
+	case models.VideoStatusProcessing:
+		return videov1.VideoStatus_VIDEO_STATUS_PROCESSING
+	case models.VideoStatusReady:
+		return videov1.VideoStatus_VIDEO_STATUS_READY
+	case models.VideoStatusFailed:
+		return videov1.VideoStatus_VIDEO_STATUS_FAILED
+	case models.VideoStatusDeleted:
+		return videov1.VideoStatus_VIDEO_STATUS_DELETED
+	case "queued":
+		return videov1.VideoStatus_VIDEO_STATUS_PENDING
+	case "processing":
+		return videov1.VideoStatus_VIDEO_STATUS_PROCESSING
+	case "completed":
+		return videov1.VideoStatus_VIDEO_STATUS_READY
+	case "failed":
+		return videov1.VideoStatus_VIDEO_STATUS_FAILED
+	default:
+		return videov1.VideoStatus_VIDEO_STATUS_UNSPECIFIED
+	}
+}
+
+func visibilityToProto(visibility string) videov1.VideoVisibility {
+	switch visibility {
+	case models.VideoVisibilityPublic:
+		return videov1.VideoVisibility_VIDEO_VISIBILITY_PUBLIC
+	case models.VideoVisibilityPrivate:
+		return videov1.VideoVisibility_VIDEO_VISIBILITY_PRIVATE
+	default:
+		return videov1.VideoVisibility_VIDEO_VISIBILITY_UNSPECIFIED
+	}
+}
+
+func visibilityToString(v videov1.VideoVisibility) string {
+	switch v {
+	case videov1.VideoVisibility_VIDEO_VISIBILITY_PUBLIC:
+		return models.VideoVisibilityPublic
+	case videov1.VideoVisibility_VIDEO_VISIBILITY_PRIVATE:
+		return models.VideoVisibilityPrivate
+	default:
+		return models.VideoVisibilityPublic
+	}
+}
+
+func paginationFromRequest(p *commonv1.PaginationRequest) (int, int) {
+	if p == nil {
+		return 20, 0
+	}
+	limit := int(p.GetPageSize())
+	if limit <= 0 {
+		limit = 20
+	}
+	offset := int((p.GetPage() - 1) * int32(limit))
+	if offset < 0 {
+		offset = 0
+	}
+	return limit, offset
+}
+
+func paginationResponse(limit, offset int, total int64) *commonv1.PaginationResponse {
+	page := int32(1)
+	if limit > 0 {
+		page = int32(offset/limit) + 1
+	}
+	totalPages := int32(1)
+	if limit > 0 && total > 0 {
+		totalPages = int32((total + int64(limit) - 1) / int64(limit))
+	}
+
+	return &commonv1.PaginationResponse{
+		TotalItems:  total,
+		Page:        page,
+		PageSize:    int32(limit),
+		TotalPages:  totalPages,
+		HasNext:     int64(page) < int64(totalPages),
+		HasPrevious: page > 1,
+	}
+}
+
+// Suppress unused import warning
+var _ = fmt.Sprintf

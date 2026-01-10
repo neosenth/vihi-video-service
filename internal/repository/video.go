@@ -1,0 +1,367 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
+
+	"vihi-video-service/internal/models"
+)
+
+// VideoRepository handles video database operations
+type VideoRepository struct {
+	db *sqlx.DB
+}
+
+// NewVideoRepository creates a new video repository
+func NewVideoRepository(db *sqlx.DB) *VideoRepository {
+	return &VideoRepository{db: db}
+}
+
+// Create inserts a new video into the database
+func (r *VideoRepository) Create(ctx context.Context, video *models.Video) error {
+	query := `
+		INSERT INTO videos (
+			id, user_id, description, status, visibility, duration_ms,
+			sound_id, sound_start_ms, location_lat, location_lng, place_name, place_id,
+			created_at, updated_at
+		) VALUES (
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
+		)
+	`
+
+	now := time.Now()
+	if video.ID == uuid.Nil {
+		video.ID = uuid.New()
+	}
+	video.CreatedAt = now
+	video.UpdatedAt = now
+
+	_, err := r.db.ExecContext(ctx, query,
+		video.ID, video.UserID, video.Description, video.Status, video.Visibility, video.DurationMs,
+		video.SoundID, video.SoundStartMs, video.LocationLat, video.LocationLng, video.PlaceName, video.PlaceID,
+		video.CreatedAt, video.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to create video: %w", err)
+	}
+
+	return nil
+}
+
+// GetByID retrieves a video by its ID
+func (r *VideoRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.Video, error) {
+	query := `SELECT * FROM videos WHERE id = $1`
+
+	var video models.Video
+	if err := r.db.GetContext(ctx, &video, query, id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to get video: %w", err)
+	}
+
+	return &video, nil
+}
+
+// Update updates a video in the database
+func (r *VideoRepository) Update(ctx context.Context, video *models.Video) error {
+	query := `
+		UPDATE videos SET
+			description = $2,
+			status = $3,
+			visibility = $4,
+			duration_ms = $5,
+			sound_id = $6,
+			sound_start_ms = $7,
+			location_lat = $8,
+			location_lng = $9,
+			place_name = $10,
+			place_id = $11,
+			view_count = $12,
+			like_count = $13,
+			comment_count = $14,
+			share_count = $15,
+			save_count = $16,
+			published_at = $17,
+			updated_at = $18
+		WHERE id = $1
+	`
+
+	video.UpdatedAt = time.Now()
+
+	_, err := r.db.ExecContext(ctx, query,
+		video.ID, video.Description, video.Status, video.Visibility, video.DurationMs,
+		video.SoundID, video.SoundStartMs, video.LocationLat, video.LocationLng, video.PlaceName, video.PlaceID,
+		video.ViewCount, video.LikeCount, video.CommentCount, video.ShareCount, video.SaveCount,
+		video.PublishedAt, video.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update video: %w", err)
+	}
+
+	return nil
+}
+
+// UpdateStatus updates only the status of a video
+func (r *VideoRepository) UpdateStatus(ctx context.Context, id uuid.UUID, status string) error {
+	query := `UPDATE videos SET status = $2, updated_at = $3 WHERE id = $1`
+	_, err := r.db.ExecContext(ctx, query, id, status, time.Now())
+	return err
+}
+
+// UpdateStatusAndPublish updates status to ready and sets published_at
+func (r *VideoRepository) UpdateStatusAndPublish(ctx context.Context, id uuid.UUID) error {
+	now := time.Now()
+	query := `UPDATE videos SET status = $2, published_at = $3, updated_at = $3 WHERE id = $1`
+	_, err := r.db.ExecContext(ctx, query, id, models.VideoStatusReady, now)
+	return err
+}
+
+// Delete soft-deletes a video by setting its status to deleted
+func (r *VideoRepository) Delete(ctx context.Context, id uuid.UUID) error {
+	query := `UPDATE videos SET status = $2, updated_at = $3 WHERE id = $1`
+	_, err := r.db.ExecContext(ctx, query, id, models.VideoStatusDeleted, time.Now())
+	return err
+}
+
+// HardDelete permanently removes a video from the database
+func (r *VideoRepository) HardDelete(ctx context.Context, id uuid.UUID) error {
+	query := `DELETE FROM videos WHERE id = $1`
+	_, err := r.db.ExecContext(ctx, query, id)
+	return err
+}
+
+// ListByUserID retrieves videos for a specific user with pagination
+func (r *VideoRepository) ListByUserID(ctx context.Context, userID uuid.UUID, visibility *string, limit, offset int) ([]*models.Video, int64, error) {
+	var args []interface{}
+	args = append(args, userID)
+
+	whereClause := "user_id = $1 AND status != $2"
+	args = append(args, models.VideoStatusDeleted)
+
+	if visibility != nil {
+		whereClause += " AND visibility = $3"
+		args = append(args, *visibility)
+	}
+
+	// Get total count
+	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM videos WHERE %s", whereClause)
+	var total int64
+	if err := r.db.GetContext(ctx, &total, countQuery, args...); err != nil {
+		return nil, 0, fmt.Errorf("failed to count videos: %w", err)
+	}
+
+	// Get videos
+	query := fmt.Sprintf(`
+		SELECT * FROM videos 
+		WHERE %s
+		ORDER BY created_at DESC
+		LIMIT $%d OFFSET $%d
+	`, whereClause, len(args)+1, len(args)+2)
+
+	args = append(args, limit, offset)
+
+	var videos []*models.Video
+	if err := r.db.SelectContext(ctx, &videos, query, args...); err != nil {
+		return nil, 0, fmt.Errorf("failed to list videos: %w", err)
+	}
+
+	return videos, total, nil
+}
+
+// ListPublic retrieves public, ready videos with pagination
+func (r *VideoRepository) ListPublic(ctx context.Context, limit, offset int) ([]*models.Video, int64, error) {
+	// Get total count
+	countQuery := `SELECT COUNT(*) FROM videos WHERE visibility = $1 AND status = $2`
+	var total int64
+	if err := r.db.GetContext(ctx, &total, countQuery, models.VideoVisibilityPublic, models.VideoStatusReady); err != nil {
+		return nil, 0, fmt.Errorf("failed to count videos: %w", err)
+	}
+
+	// Get videos
+	query := `
+		SELECT * FROM videos 
+		WHERE visibility = $1 AND status = $2
+		ORDER BY published_at DESC NULLS LAST
+		LIMIT $3 OFFSET $4
+	`
+
+	var videos []*models.Video
+	if err := r.db.SelectContext(ctx, &videos, query, models.VideoVisibilityPublic, models.VideoStatusReady, limit, offset); err != nil {
+		return nil, 0, fmt.Errorf("failed to list videos: %w", err)
+	}
+
+	return videos, total, nil
+}
+
+// ListByStatus retrieves videos by status with pagination
+func (r *VideoRepository) ListByStatus(ctx context.Context, status string, limit, offset int) ([]*models.Video, error) {
+	query := `
+		SELECT * FROM videos 
+		WHERE status = $1
+		ORDER BY created_at DESC
+		LIMIT $2 OFFSET $3
+	`
+
+	var videos []*models.Video
+	if err := r.db.SelectContext(ctx, &videos, query, status, limit, offset); err != nil {
+		return nil, fmt.Errorf("failed to list videos by status: %w", err)
+	}
+
+	return videos, nil
+}
+
+// ListBySoundID retrieves videos using a specific sound
+func (r *VideoRepository) ListBySoundID(ctx context.Context, soundID uuid.UUID, limit, offset int) ([]*models.Video, int64, error) {
+	// Get total count
+	countQuery := `SELECT COUNT(*) FROM videos WHERE sound_id = $1 AND visibility = $2 AND status = $3`
+	var total int64
+	if err := r.db.GetContext(ctx, &total, countQuery, soundID, models.VideoVisibilityPublic, models.VideoStatusReady); err != nil {
+		return nil, 0, fmt.Errorf("failed to count videos: %w", err)
+	}
+
+	// Get videos
+	query := `
+		SELECT * FROM videos 
+		WHERE sound_id = $1 AND visibility = $2 AND status = $3
+		ORDER BY published_at DESC
+		LIMIT $4 OFFSET $5
+	`
+
+	var videos []*models.Video
+	if err := r.db.SelectContext(ctx, &videos, query, soundID, models.VideoVisibilityPublic, models.VideoStatusReady, limit, offset); err != nil {
+		return nil, 0, fmt.Errorf("failed to list videos by sound: %w", err)
+	}
+
+	return videos, total, nil
+}
+
+// SearchByDescription performs full-text search on video descriptions
+func (r *VideoRepository) SearchByDescription(ctx context.Context, query string, limit, offset int) ([]*models.Video, int64, error) {
+	// Prepare search query
+	searchQuery := strings.Join(strings.Fields(query), " & ")
+
+	// Get total count
+	countSQL := `
+		SELECT COUNT(*) FROM videos 
+		WHERE visibility = $1 AND status = $2 
+		AND to_tsvector('english', COALESCE(description, '')) @@ to_tsquery('english', $3)
+	`
+	var total int64
+	if err := r.db.GetContext(ctx, &total, countSQL, models.VideoVisibilityPublic, models.VideoStatusReady, searchQuery); err != nil {
+		return nil, 0, fmt.Errorf("failed to count search results: %w", err)
+	}
+
+	// Get videos
+	sql := `
+		SELECT * FROM videos 
+		WHERE visibility = $1 AND status = $2 
+		AND to_tsvector('english', COALESCE(description, '')) @@ to_tsquery('english', $3)
+		ORDER BY published_at DESC
+		LIMIT $4 OFFSET $5
+	`
+
+	var videos []*models.Video
+	if err := r.db.SelectContext(ctx, &videos, sql, models.VideoVisibilityPublic, models.VideoStatusReady, searchQuery, limit, offset); err != nil {
+		return nil, 0, fmt.Errorf("failed to search videos: %w", err)
+	}
+
+	return videos, total, nil
+}
+
+// ListByLocation retrieves videos near a geographic location
+func (r *VideoRepository) ListByLocation(ctx context.Context, lat, lng, radiusKm float64, limit, offset int) ([]*models.Video, int64, error) {
+	// Use Haversine formula for distance calculation
+	// This is a simplified version - for production, consider using PostGIS
+	const earthRadiusKm = 6371.0
+
+	countQuery := `
+		SELECT COUNT(*) FROM videos 
+		WHERE visibility = $1 AND status = $2
+		AND location_lat IS NOT NULL AND location_lng IS NOT NULL
+		AND (
+			$3 * acos(
+				cos(radians($4)) * cos(radians(location_lat)) * 
+				cos(radians(location_lng) - radians($5)) + 
+				sin(radians($4)) * sin(radians(location_lat))
+			)
+		) <= $6
+	`
+	var total int64
+	if err := r.db.GetContext(ctx, &total, countQuery, 
+		models.VideoVisibilityPublic, models.VideoStatusReady, 
+		earthRadiusKm, lat, lng, radiusKm); err != nil {
+		return nil, 0, fmt.Errorf("failed to count videos by location: %w", err)
+	}
+
+	query := `
+		SELECT *, (
+			$3 * acos(
+				cos(radians($4)) * cos(radians(location_lat)) * 
+				cos(radians(location_lng) - radians($5)) + 
+				sin(radians($4)) * sin(radians(location_lat))
+			)
+		) as distance FROM videos 
+		WHERE visibility = $1 AND status = $2
+		AND location_lat IS NOT NULL AND location_lng IS NOT NULL
+		AND (
+			$3 * acos(
+				cos(radians($4)) * cos(radians(location_lat)) * 
+				cos(radians(location_lng) - radians($5)) + 
+				sin(radians($4)) * sin(radians(location_lat))
+			)
+		) <= $6
+		ORDER BY distance
+		LIMIT $7 OFFSET $8
+	`
+
+	var videos []*models.Video
+	if err := r.db.SelectContext(ctx, &videos, query, 
+		models.VideoVisibilityPublic, models.VideoStatusReady, 
+		earthRadiusKm, lat, lng, radiusKm, limit, offset); err != nil {
+		return nil, 0, fmt.Errorf("failed to list videos by location: %w", err)
+	}
+
+	return videos, total, nil
+}
+
+// IncrementViewCount increments the view count for a video
+func (r *VideoRepository) IncrementViewCount(ctx context.Context, id uuid.UUID) (int64, error) {
+	query := `
+		UPDATE videos SET view_count = view_count + 1, updated_at = $2
+		WHERE id = $1
+		RETURNING view_count
+	`
+
+	var newCount int64
+	if err := r.db.GetContext(ctx, &newCount, query, id, time.Now()); err != nil {
+		return 0, fmt.Errorf("failed to increment view count: %w", err)
+	}
+
+	return newCount, nil
+}
+
+// UpdateStats updates video stats (usually called from cache flush)
+func (r *VideoRepository) UpdateStats(ctx context.Context, id uuid.UUID, viewCount, likeCount, commentCount, shareCount, saveCount int64) error {
+	query := `
+		UPDATE videos SET 
+			view_count = $2,
+			like_count = $3,
+			comment_count = $4,
+			share_count = $5,
+			save_count = $6,
+			updated_at = $7
+		WHERE id = $1
+	`
+
+	_, err := r.db.ExecContext(ctx, query, id, viewCount, likeCount, commentCount, shareCount, saveCount, time.Now())
+	return err
+}
+
