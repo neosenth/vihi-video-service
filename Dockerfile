@@ -49,11 +49,11 @@ RUN chown -R vihi:vihi /app
 USER vihi
 
 # Expose port
-EXPOSE 8082
+EXPOSE 8002
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-    CMD wget --no-verbose --tries=1 --spider http://localhost:8082/health || exit 1
+    CMD wget --no-verbose --tries=1 --spider http://localhost:8002/health || exit 1
 
 # Run the application
 ENTRYPOINT ["./vihi-video-service"]
