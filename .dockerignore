@@ -48,6 +48,6 @@ tests/
 # Scripts (not needed in runtime)
 scripts/
 
-# Sensitive files (should be mounted at runtime)
-.netrc
+# Note: .netrc is NOT ignored - it's needed during build for private Go modules
+# The CI pipeline creates it dynamically from secrets
 
