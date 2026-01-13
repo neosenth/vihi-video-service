@@ -245,8 +245,22 @@ func (r *VideoRepository) ListBySoundID(ctx context.Context, soundID uuid.UUID, 
 
 // SearchByDescription performs full-text search on video descriptions
 func (r *VideoRepository) SearchByDescription(ctx context.Context, query string, limit, offset int) ([]*models.Video, int64, error) {
-	// Prepare search query
-	searchQuery := strings.Join(strings.Fields(query), " & ")
+	// Sanitize and prepare search query - remove special tsquery operators
+	// Replace special characters that cause tsquery syntax errors
+	replacer := strings.NewReplacer(
+		"&", "",
+		"|", "",
+		"!", "",
+		"(", "",
+		")", "",
+		":", "",
+		"*", "",
+		"'", "",
+	)
+	sanitized := replacer.Replace(query)
+
+	// Join words with AND operator
+	searchQuery := strings.Join(strings.Fields(sanitized), " & ")
 
 	// Get total count
 	countSQL := `
@@ -302,23 +316,23 @@ func (r *VideoRepository) ListByLocation(ctx context.Context, lat, lng, radiusKm
 	}
 
 	query := `
-		SELECT *, (
-			$3 * acos(
-				cos(radians($4)) * cos(radians(location_lat)) * 
-				cos(radians(location_lng) - radians($5)) + 
-				sin(radians($4)) * sin(radians(location_lat))
-			)
-		) as distance FROM videos 
+		SELECT * FROM videos
 		WHERE visibility = $1 AND status = $2
 		AND location_lat IS NOT NULL AND location_lng IS NOT NULL
 		AND (
 			$3 * acos(
-				cos(radians($4)) * cos(radians(location_lat)) * 
-				cos(radians(location_lng) - radians($5)) + 
+				cos(radians($4)) * cos(radians(location_lat)) *
+				cos(radians(location_lng) - radians($5)) +
 				sin(radians($4)) * sin(radians(location_lat))
 			)
 		) <= $6
-		ORDER BY distance
+		ORDER BY (
+			$3 * acos(
+				cos(radians($4)) * cos(radians(location_lat)) *
+				cos(radians(location_lng) - radians($5)) +
+				sin(radians($4)) * sin(radians(location_lat))
+			)
+		)
 		LIMIT $7 OFFSET $8
 	`
 

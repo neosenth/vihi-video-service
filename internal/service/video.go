@@ -1316,11 +1316,50 @@ type VideoQualityOutput struct {
 	FileSize int64
 }
 
-// IncrementViewCount increments the view count for a video
+// IncrementViewCount increments the view count for a video with deduplication
 func (s *VideoService) IncrementViewCount(ctx context.Context, videoID uuid.UUID, viewerID *uuid.UUID) (int64, error) {
-	// In a real implementation, we'd use Redis for deduplication and write-behind caching
-	// For now, we'll directly increment in the database
-	return s.videoRepo.IncrementViewCount(ctx, videoID)
+	// Create deduplication key using videoID and viewerID
+	var dedupKey string
+	if viewerID != nil {
+		dedupKey = fmt.Sprintf("view:%s:%s", videoID.String(), viewerID.String())
+	} else {
+		// For anonymous viewers, you'd use IP address or session ID
+		// For now, skip anonymous deduplication (less critical)
+		dedupKey = ""
+	}
+
+	// Check if this view was already counted recently (1 hour window)
+	if dedupKey != "" {
+		exists, err := s.redis.Exists(ctx, dedupKey).Result()
+		if err == nil && exists > 0 {
+			// View already counted, return current count without incrementing
+			video, err := s.videoRepo.GetByID(ctx, videoID)
+			if err != nil {
+				return 0, err
+			}
+			return video.ViewCount, nil
+		}
+	}
+
+	// Increment the view count in database
+	newCount, err := s.videoRepo.IncrementViewCount(ctx, videoID)
+	if err != nil {
+		return 0, err
+	}
+
+	// Set deduplication marker (expires in 1 hour)
+	if dedupKey != "" {
+		err = s.redis.Set(ctx, dedupKey, "1", 1*time.Hour).Err()
+		if err != nil {
+			// Log but don't fail - view was already incremented
+			slog.Warn("Failed to set view deduplication marker",
+				"video_id", videoID,
+				"viewer_id", viewerID,
+				"error", err)
+		}
+	}
+
+	return newCount, nil
 }
 
 // Helper methods
