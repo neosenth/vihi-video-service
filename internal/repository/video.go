@@ -55,9 +55,9 @@ func (r *VideoRepository) Create(ctx context.Context, video *models.Video) error
 	return nil
 }
 
-// GetByID retrieves a video by its ID
+// GetByID retrieves a video by its ID (excludes soft-deleted videos)
 func (r *VideoRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.Video, error) {
-	query := `SELECT * FROM videos WHERE id = $1`
+	query := `SELECT * FROM videos WHERE id = $1 AND deleted_at IS NULL`
 
 	var video models.Video
 	if err := r.db.GetContext(ctx, &video, query, id); err != nil {
@@ -124,11 +124,16 @@ func (r *VideoRepository) UpdateStatusAndPublish(ctx context.Context, id uuid.UU
 	return err
 }
 
-// Delete soft-deletes a video by setting its status to deleted
+// Delete soft-deletes a video by setting deleted_at timestamp
 func (r *VideoRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	query := `UPDATE videos SET status = $2, updated_at = $3 WHERE id = $1`
-	_, err := r.db.ExecContext(ctx, query, id, models.VideoStatusDeleted, time.Now())
+	query := `UPDATE videos SET deleted_at = $2, updated_at = $2 WHERE id = $1 AND deleted_at IS NULL`
+	_, err := r.db.ExecContext(ctx, query, id, time.Now())
 	return err
+}
+
+// SoftDelete is an alias for Delete - soft-deletes a video by setting deleted_at timestamp
+func (r *VideoRepository) SoftDelete(ctx context.Context, id uuid.UUID) error {
+	return r.Delete(ctx, id)
 }
 
 // HardDelete permanently removes a video from the database
@@ -176,19 +181,19 @@ func (r *VideoRepository) ListByUserID(ctx context.Context, userID uuid.UUID, vi
 	return videos, total, nil
 }
 
-// ListPublic retrieves public, ready videos with pagination
+// ListPublic retrieves public, ready videos with pagination (excludes soft-deleted)
 func (r *VideoRepository) ListPublic(ctx context.Context, limit, offset int) ([]*models.Video, int64, error) {
-	// Get total count
-	countQuery := `SELECT COUNT(*) FROM videos WHERE visibility = $1 AND status = $2`
+	// Get total count - uses idx_videos_feed partial index
+	countQuery := `SELECT COUNT(*) FROM videos WHERE visibility = $1 AND status = $2 AND deleted_at IS NULL`
 	var total int64
 	if err := r.db.GetContext(ctx, &total, countQuery, models.VideoVisibilityPublic, models.VideoStatusReady); err != nil {
 		return nil, 0, fmt.Errorf("failed to count videos: %w", err)
 	}
 
-	// Get videos
+	// Get videos - uses idx_videos_feed partial index
 	query := `
 		SELECT * FROM videos 
-		WHERE visibility = $1 AND status = $2
+		WHERE visibility = $1 AND status = $2 AND deleted_at IS NULL
 		ORDER BY published_at DESC NULLS LAST
 		LIMIT $3 OFFSET $4
 	`
@@ -309,8 +314,8 @@ func (r *VideoRepository) ListByLocation(ctx context.Context, lat, lng, radiusKm
 		) <= $6
 	`
 	var total int64
-	if err := r.db.GetContext(ctx, &total, countQuery, 
-		models.VideoVisibilityPublic, models.VideoStatusReady, 
+	if err := r.db.GetContext(ctx, &total, countQuery,
+		models.VideoVisibilityPublic, models.VideoStatusReady,
 		earthRadiusKm, lat, lng, radiusKm); err != nil {
 		return nil, 0, fmt.Errorf("failed to count videos by location: %w", err)
 	}
@@ -337,8 +342,8 @@ func (r *VideoRepository) ListByLocation(ctx context.Context, lat, lng, radiusKm
 	`
 
 	var videos []*models.Video
-	if err := r.db.SelectContext(ctx, &videos, query, 
-		models.VideoVisibilityPublic, models.VideoStatusReady, 
+	if err := r.db.SelectContext(ctx, &videos, query,
+		models.VideoVisibilityPublic, models.VideoStatusReady,
 		earthRadiusKm, lat, lng, radiusKm, limit, offset); err != nil {
 		return nil, 0, fmt.Errorf("failed to list videos by location: %w", err)
 	}
@@ -378,4 +383,3 @@ func (r *VideoRepository) UpdateStats(ctx context.Context, id uuid.UUID, viewCou
 	_, err := r.db.ExecContext(ctx, query, id, viewCount, likeCount, commentCount, shareCount, saveCount, time.Now())
 	return err
 }
-

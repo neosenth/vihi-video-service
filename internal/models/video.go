@@ -50,13 +50,14 @@ type Video struct {
 	PublishedAt *time.Time `db:"published_at"`
 	CreatedAt   time.Time  `db:"created_at"`
 	UpdatedAt   time.Time  `db:"updated_at"`
+	DeletedAt   *time.Time `db:"deleted_at"` // Soft delete timestamp
 
 	// Joined fields (not stored in videos table)
-	Sound    *Sound        `db:"-"`
-	Hashtags []string      `db:"-"`
-	Mentions []string      `db:"-"`
-	Files    []*VideoFile  `db:"-"`
-	Creator  *UserSummary  `db:"-"`
+	Sound    *Sound       `db:"-"`
+	Hashtags []string     `db:"-"`
+	Mentions []string     `db:"-"`
+	Files    []*VideoFile `db:"-"`
+	Creator  *UserSummary `db:"-"`
 }
 
 // IsPublic returns true if the video is publicly visible
@@ -67,6 +68,11 @@ func (v *Video) IsPublic() bool {
 // IsReady returns true if the video is ready for playback
 func (v *Video) IsReady() bool {
 	return v.Status == VideoStatusReady
+}
+
+// IsDeleted returns true if the video has been soft deleted
+func (v *Video) IsDeleted() bool {
+	return v.DeletedAt != nil
 }
 
 // CanBeViewedBy checks if a user can view this video

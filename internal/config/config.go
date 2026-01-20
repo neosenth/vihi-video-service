@@ -53,9 +53,7 @@ type S3Config struct {
 	Region          string
 	AccessKeyID     string
 	SecretAccessKey string
-	VideoBucket     string
-	ThumbnailBucket string
-	SoundBucket     string
+	MediaBucket     string // Single bucket for all media (videos, thumbnails, sounds)
 	UsePathStyle    bool
 	UploadExpiry    time.Duration
 	MultipartSize   int64
@@ -118,9 +116,7 @@ func Load() (*Config, error) {
 			Region:          getEnv("S3_REGION", "us-east-1"),
 			AccessKeyID:     getEnv("S3_ACCESS_KEY_ID", ""),
 			SecretAccessKey: getEnv("S3_SECRET_ACCESS_KEY", ""),
-			VideoBucket:     getEnv("S3_VIDEO_BUCKET", "vihi-videos"),
-			ThumbnailBucket: getEnv("S3_THUMBNAIL_BUCKET", "vihi-thumbnails"),
-			SoundBucket:     getEnv("S3_SOUND_BUCKET", "vihi-sounds"),
+			MediaBucket:     getEnv("S3_MEDIA_BUCKET", "vihi-media"),
 			UsePathStyle:    getEnvBool("S3_USE_PATH_STYLE", false),
 			UploadExpiry:    getEnvDuration("S3_UPLOAD_EXPIRY", 15*time.Minute),
 			MultipartSize:   getEnvInt64("S3_MULTIPART_SIZE", 100*1024*1024),
@@ -163,11 +159,8 @@ func (c *Config) validate() error {
 	if c.S3.SecretAccessKey == "" {
 		return fmt.Errorf("S3_SECRET_ACCESS_KEY is required")
 	}
-	if c.S3.VideoBucket == "" {
-		return fmt.Errorf("S3_VIDEO_BUCKET is required")
-	}
-	if c.S3.ThumbnailBucket == "" {
-		return fmt.Errorf("S3_THUMBNAIL_BUCKET is required")
+	if c.S3.MediaBucket == "" {
+		return fmt.Errorf("S3_MEDIA_BUCKET is required")
 	}
 	if c.S3.Region == "" {
 		return fmt.Errorf("S3_REGION is required")

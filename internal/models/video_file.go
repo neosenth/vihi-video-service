@@ -26,9 +26,9 @@ const (
 
 // Quality levels
 const (
-	Quality1080p   = "1080p"
-	Quality720p    = "720p"
-	Quality480p    = "480p"
+	Quality1080p    = "1080p"
+	Quality720p     = "720p"
+	Quality480p     = "480p"
 	QualityOriginal = "original"
 )
 
@@ -40,6 +40,7 @@ type VideoFile struct {
 	Quality          *string   `db:"quality"`
 	S3Bucket         string    `db:"s3_bucket"`
 	S3Key            string    `db:"s3_key"`
+	OriginalFilename *string   `db:"original_filename"` // User's original filename
 	FileSize         *int64    `db:"file_size"`
 	MimeType         *string   `db:"mime_type"`
 	Width            *int32    `db:"width"`
@@ -102,4 +103,3 @@ const (
 func (us *UploadSession) IsExpired() bool {
 	return time.Now().After(us.ExpiresAt)
 }
-

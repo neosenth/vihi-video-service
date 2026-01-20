@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path/filepath"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -20,35 +21,32 @@ type ClientConfig struct {
 	Region          string
 	AccessKeyID     string
 	SecretAccessKey string
-	VideoBucket     string
-	ThumbnailBucket string
-	SoundBucket     string
-	UsePathStyle    bool // For MinIO compatibility
+	MediaBucket     string // Single bucket for all media (videos, thumbnails, sounds)
+	UsePathStyle    bool   // For MinIO compatibility
 	UploadExpiry    time.Duration
 	MultipartSize   int64 // Threshold for multipart uploads (100MB default)
 }
 
 // Client wraps the S3 SDK client with video-specific operations
 type Client struct {
-	s3Client        *s3.Client
-	presignClient   *s3.PresignClient
-	videoBucket     string
-	thumbnailBucket string
-	soundBucket     string
-	uploadExpiry    time.Duration
-	multipartSize   int64
+	s3Client      *s3.Client
+	presignClient *s3.PresignClient
+	mediaBucket   string
+	uploadExpiry  time.Duration
+	multipartSize int64
 }
 
 // PresignedUploadResult contains the result of generating a presigned upload URL
 type PresignedUploadResult struct {
-	UploadURL   string
-	Headers     map[string]string
-	ExpiresAt   time.Time
-	S3Key       string
-	S3Bucket    string
-	IsMultipart bool
-	UploadID    string
-	Parts       []UploadPart
+	UploadURL        string
+	Headers          map[string]string
+	ExpiresAt        time.Time
+	S3Key            string
+	S3Bucket         string
+	IsMultipart      bool
+	UploadID         string
+	Parts            []UploadPart
+	OriginalFilename string // Store user's original filename for DB
 }
 
 // UploadPart represents a part in a multipart upload
@@ -103,32 +101,72 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	}
 
 	return &Client{
-		s3Client:        s3Client,
-		presignClient:   presignClient,
-		videoBucket:     cfg.VideoBucket,
-		thumbnailBucket: cfg.ThumbnailBucket,
-		soundBucket:     cfg.SoundBucket,
-		uploadExpiry:    uploadExpiry,
-		multipartSize:   multipartSize,
+		s3Client:      s3Client,
+		presignClient: presignClient,
+		mediaBucket:   cfg.MediaBucket,
+		uploadExpiry:  uploadExpiry,
+		multipartSize: multipartSize,
 	}, nil
 }
 
 // GenerateVideoUploadURL generates a presigned URL for uploading a video
-func (c *Client) GenerateVideoUploadURL(ctx context.Context, videoID uuid.UUID, filename, contentType string, fileSize int64) (*PresignedUploadResult, error) {
-	s3Key := fmt.Sprintf("videos/%s/source/%s", videoID.String(), filename)
+// Path format: videos/{userID}/{videoID}/source/original.{ext}
+func (c *Client) GenerateVideoUploadURL(ctx context.Context, userID, videoID uuid.UUID, filename, contentType string, fileSize int64) (*PresignedUploadResult, error) {
+	ext := filepath.Ext(filename)
+	if ext == "" {
+		ext = ".mp4" // Default extension
+	}
+	s3Key := fmt.Sprintf("videos/%s/%s/source/original%s", userID.String(), videoID.String(), ext)
+
+	var result *PresignedUploadResult
+	var err error
 
 	// Check if we need multipart upload
 	if fileSize > c.multipartSize {
-		return c.generateMultipartUpload(ctx, c.videoBucket, s3Key, contentType, fileSize)
+		result, err = c.generateMultipartUpload(ctx, c.mediaBucket, s3Key, contentType, fileSize)
+	} else {
+		result, err = c.generateSingleUpload(ctx, c.mediaBucket, s3Key, contentType)
 	}
 
-	return c.generateSingleUpload(ctx, c.videoBucket, s3Key, contentType)
+	if err != nil {
+		return nil, err
+	}
+
+	// Store original filename for database
+	result.OriginalFilename = filename
+	return result, nil
 }
 
 // GenerateThumbnailUploadURL generates a presigned URL for uploading a thumbnail
-func (c *Client) GenerateThumbnailUploadURL(ctx context.Context, videoID uuid.UUID, filename, contentType string) (*PresignedUploadResult, error) {
-	s3Key := fmt.Sprintf("thumbnails/%s/%s", videoID.String(), filename)
-	return c.generateSingleUpload(ctx, c.thumbnailBucket, s3Key, contentType)
+// Path format: thumbnails/{userID}/{videoID}/default.{ext}
+func (c *Client) GenerateThumbnailUploadURL(ctx context.Context, userID, videoID uuid.UUID, filename, contentType string) (*PresignedUploadResult, error) {
+	ext := filepath.Ext(filename)
+	if ext == "" {
+		ext = ".jpg" // Default extension
+	}
+	s3Key := fmt.Sprintf("thumbnails/%s/%s/default%s", userID.String(), videoID.String(), ext)
+	result, err := c.generateSingleUpload(ctx, c.mediaBucket, s3Key, contentType)
+	if err != nil {
+		return nil, err
+	}
+	result.OriginalFilename = filename
+	return result, nil
+}
+
+// GenerateSoundUploadURL generates a presigned URL for uploading a sound
+// Path format: sounds/{soundID}/audio.{ext}
+func (c *Client) GenerateSoundUploadURL(ctx context.Context, soundID uuid.UUID, filename, contentType string) (*PresignedUploadResult, error) {
+	ext := filepath.Ext(filename)
+	if ext == "" {
+		ext = ".mp3" // Default extension
+	}
+	s3Key := fmt.Sprintf("sounds/%s/audio%s", soundID.String(), ext)
+	result, err := c.generateSingleUpload(ctx, c.mediaBucket, s3Key, contentType)
+	if err != nil {
+		return nil, err
+	}
+	result.OriginalFilename = filename
+	return result, nil
 }
 
 // generateSingleUpload generates a presigned URL for a single PUT upload
@@ -330,19 +368,9 @@ func (c *Client) GenerateDownloadURL(ctx context.Context, bucket, key string, ex
 	return presignReq.URL, nil
 }
 
-// GetVideoBucket returns the video bucket name
-func (c *Client) GetVideoBucket() string {
-	return c.videoBucket
-}
-
-// GetThumbnailBucket returns the thumbnail bucket name
-func (c *Client) GetThumbnailBucket() string {
-	return c.thumbnailBucket
-}
-
-// GetSoundBucket returns the sound bucket name
-func (c *Client) GetSoundBucket() string {
-	return c.soundBucket
+// GetMediaBucket returns the media bucket name
+func (c *Client) GetMediaBucket() string {
+	return c.mediaBucket
 }
 
 // CopyObject copies an object within S3
@@ -354,4 +382,3 @@ func (c *Client) CopyObject(ctx context.Context, sourceBucket, sourceKey, destBu
 	})
 	return err
 }
-

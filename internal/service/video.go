@@ -210,7 +210,7 @@ func (s *VideoService) InitiateUpload(ctx context.Context, input InitiateUploadI
 	}
 
 	// Generate presigned upload URL
-	uploadResult, err := s.s3Client.GenerateVideoUploadURL(ctx, video.ID, input.Filename, input.ContentType, input.FileSize)
+	uploadResult, err := s.s3Client.GenerateVideoUploadURL(ctx, input.UserID, video.ID, input.Filename, input.ContentType, input.FileSize)
 	if err != nil {
 		// Cleanup: delete video record since we can't provide upload URL
 		s.videoRepo.HardDelete(ctx, video.ID)
@@ -543,9 +543,13 @@ func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoD
 		}
 	}
 
-	// Upload to S3
-	s3Key := fmt.Sprintf("videos/%s/source/%s", video.ID.String(), input.Filename)
-	s3Bucket := s.s3Client.GetVideoBucket()
+	// Upload to S3 - use standardized path with userID
+	ext := ".mp4"
+	if idx := strings.LastIndex(input.Filename, "."); idx != -1 {
+		ext = input.Filename[idx:]
+	}
+	s3Key := fmt.Sprintf("videos/%s/%s/source/original%s", video.UserID.String(), video.ID.String(), ext)
+	s3Bucket := s.s3Client.GetMediaBucket()
 
 	reader := bytes.NewReader(input.VideoData)
 	etag, err := s.s3Client.UploadObject(ctx, s3Bucket, s3Key, input.ContentType, reader, int64(len(input.VideoData)))
@@ -649,7 +653,7 @@ func (s *VideoService) InitiateThumbnailUpload(ctx context.Context, input Initia
 	}
 
 	// Generate presigned upload URL
-	uploadResult, err := s.s3Client.GenerateThumbnailUploadURL(ctx, input.VideoID, input.Filename, input.ContentType)
+	uploadResult, err := s.s3Client.GenerateThumbnailUploadURL(ctx, video.UserID, input.VideoID, input.Filename, input.ContentType)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate upload URL: %w", err)
 	}
@@ -683,10 +687,10 @@ func (s *VideoService) ConfirmThumbnailUpload(ctx context.Context, input Confirm
 	}
 
 	// Find the thumbnail file in the expected location
-	s3Bucket := s.s3Client.GetThumbnailBucket()
+	s3Bucket := s.s3Client.GetMediaBucket()
 	// Look for any file in the thumbnails directory for this video
 	// In a real implementation, we might track this in the upload session
-	s3Key := fmt.Sprintf("thumbnails/%s/", input.VideoID.String())
+	s3Key := fmt.Sprintf("thumbnails/%s/%s/", video.UserID.String(), input.VideoID.String())
 
 	// We'll assume the file was uploaded to the expected location
 	// The media service will handle any processing/optimization
@@ -769,9 +773,13 @@ func (s *VideoService) UploadThumbnailDirect(ctx context.Context, input UploadTh
 		return nil, errutil.ErrVideoAccessDenied
 	}
 
-	// Upload to S3
-	s3Key := fmt.Sprintf("thumbnails/%s/%s", video.ID.String(), input.Filename)
-	s3Bucket := s.s3Client.GetThumbnailBucket()
+	// Upload to S3 - use standardized path with userID
+	ext := ".jpg"
+	if idx := strings.LastIndex(input.Filename, "."); idx != -1 {
+		ext = input.Filename[idx:]
+	}
+	s3Key := fmt.Sprintf("thumbnails/%s/%s/default%s", video.UserID.String(), video.ID.String(), ext)
+	s3Bucket := s.s3Client.GetMediaBucket()
 
 	reader := bytes.NewReader(input.ThumbnailData)
 	_, err = s.s3Client.UploadObject(ctx, s3Bucket, s3Key, input.ContentType, reader, int64(len(input.ThumbnailData)))
