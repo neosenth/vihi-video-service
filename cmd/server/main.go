@@ -186,10 +186,8 @@ func main() {
 
 	// Create HTTP server with h2c for HTTP/2 without TLS
 	server := &http.Server{
-		Addr:         cfg.GetServerAddr(),
-		Handler:      h2c.NewHandler(mux, &http2.Server{}),
-		ReadTimeout:  cfg.Server.ReadTimeout,
-		WriteTimeout: cfg.Server.WriteTimeout,
+		Addr:    cfg.GetServerAddr(),
+		Handler: h2c.NewHandler(mux, &http2.Server{}),
 	}
 
 	// Start server in goroutine
