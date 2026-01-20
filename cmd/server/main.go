@@ -58,11 +58,31 @@ func main() {
 	logger.Info("Connected to database")
 
 	// Initialize Redis client
-	redisClient := redis.NewClient(&redis.Options{
-		Addr:     cfg.GetRedisAddr(),
-		Password: cfg.Redis.Password,
-		DB:       cfg.Redis.DB,
-	})
+	var redisClient *redis.Client
+	if cfg.Redis.Mode == "sentinel" {
+		// Sentinel mode
+		failoverOpts := &redis.FailoverOptions{
+			MasterName:    cfg.Redis.MasterName,
+			SentinelAddrs: cfg.Redis.SentinelAddrs,
+			Password:      cfg.Redis.Password,
+			DB:            cfg.Redis.DB,
+		}
+		if cfg.Redis.SentinelPassword != "" {
+			failoverOpts.SentinelPassword = cfg.Redis.SentinelPassword
+		}
+		redisClient = redis.NewFailoverClient(failoverOpts)
+		logger.Info("Initialized Redis client in sentinel mode",
+			"master", cfg.Redis.MasterName,
+			"sentinels", cfg.Redis.SentinelAddrs)
+	} else {
+		// Standalone mode
+		redisClient = redis.NewClient(&redis.Options{
+			Addr:     cfg.GetRedisAddr(),
+			Password: cfg.Redis.Password,
+			DB:       cfg.Redis.DB,
+		})
+		logger.Info("Initialized Redis client in standalone mode", "addr", cfg.GetRedisAddr())
+	}
 	defer redisClient.Close()
 
 	// Verify Redis connection
@@ -127,6 +147,7 @@ func main() {
 			DefaultPageSize:   cfg.Service.DefaultPageSize,
 			MaxPageSize:       cfg.Service.MaxPageSize,
 			TrendingSoundsMin: cfg.Service.TrendingSoundsMin,
+			RedisKeyPrefix:    cfg.Redis.KeyPrefix,
 		},
 		s3Client,
 		kafkaPublisher,

@@ -47,6 +47,7 @@ type Config struct {
 	DefaultPageSize   int           // Default pagination page size
 	MaxPageSize       int           // Maximum pagination page size
 	TrendingSoundsMin int64         // Minimum use count to be considered trending
+	RedisKeyPrefix    string        // Prefix for Redis keys
 }
 
 // DefaultConfig returns default configuration
@@ -1329,7 +1330,7 @@ func (s *VideoService) IncrementViewCount(ctx context.Context, videoID uuid.UUID
 	// Create deduplication key using videoID and viewerID
 	var dedupKey string
 	if viewerID != nil {
-		dedupKey = fmt.Sprintf("view:%s:%s", videoID.String(), viewerID.String())
+		dedupKey = fmt.Sprintf("%s:view:%s:%s", s.config.RedisKeyPrefix, videoID.String(), viewerID.String())
 	} else {
 		// For anonymous viewers, you'd use IP address or session ID
 		// For now, skip anonymous deduplication (less critical)

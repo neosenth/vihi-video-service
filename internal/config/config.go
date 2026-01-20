@@ -42,9 +42,14 @@ type DatabaseConfig struct {
 
 // RedisConfig holds Redis-related configuration
 type RedisConfig struct {
-	URL      string
-	Password string
-	DB       int
+	Addr             string
+	Mode             string
+	MasterName       string
+	SentinelAddrs    []string
+	Password         string
+	SentinelPassword string
+	DB               int
+	KeyPrefix        string
 }
 
 // S3Config holds S3-related configuration
@@ -101,15 +106,20 @@ func Load() (*Config, error) {
 			EnableReflection: getEnvBool("SERVER_ENABLE_REFLECTION", true),
 		},
 		Database: DatabaseConfig{
-			URL:             getEnv("DATABASE_URL", "postgres://vihi:vihi123@localhost:5432/vihi_video?sslmode=disable"),
+			URL:             getDatabaseURL(),
 			MaxOpenConns:    getEnvInt("DB_MAX_OPEN_CONNS", 25),
 			MaxIdleConns:    getEnvInt("DB_MAX_IDLE_CONNS", 25),
 			ConnMaxLifetime: getEnvDuration("DB_CONN_MAX_LIFETIME", 5*time.Minute),
 		},
 		Redis: RedisConfig{
-			URL:      getEnv("REDIS_URL", "localhost:6379"),
-			Password: getEnv("REDIS_PASSWORD", ""),
-			DB:       getEnvInt("REDIS_DB", 0),
+			Addr:             getEnv("REDIS_ADDR", "localhost:6379"),
+			Mode:             getEnv("REDIS_MODE", "standalone"),
+			MasterName:       getEnv("REDIS_MASTER_NAME", "mymaster"),
+			SentinelAddrs:    getEnvSlice("REDIS_SENTINEL_ADDRS", nil),
+			Password:         getEnv("REDIS_PASSWORD", ""),
+			SentinelPassword: getEnv("REDIS_SENTINEL_PASSWORD", ""),
+			DB:               getEnvInt("REDIS_DB", 0),
+			KeyPrefix:        getEnv("REDIS_KEY_PREFIX", "video-service"),
 		},
 		S3: S3Config{
 			Endpoint:        getEnv("S3_ENDPOINT", ""),
@@ -214,8 +224,11 @@ func (c *Config) validate() error {
 	}
 
 	// Redis Configuration
-	if c.Redis.URL == "" {
-		return fmt.Errorf("REDIS_URL is required")
+	if c.Redis.Mode == "sentinel" && len(c.Redis.SentinelAddrs) == 0 {
+		return fmt.Errorf("REDIS_SENTINEL_ADDRS is required when REDIS_MODE=sentinel")
+	}
+	if c.Redis.Mode != "sentinel" && c.Redis.Addr == "" {
+		return fmt.Errorf("REDIS_ADDR is required")
 	}
 
 	// User Service Configuration
@@ -233,7 +246,22 @@ func (c *Config) GetDatabaseURL() string {
 
 // GetRedisAddr returns the Redis address
 func (c *Config) GetRedisAddr() string {
-	return c.Redis.URL
+	return c.Redis.Addr
+}
+
+func getDatabaseURL() string {
+	if url := os.Getenv("DATABASE_URL"); url != "" {
+		return url
+	}
+	host := getEnv("DB_HOST", "localhost")
+	port := getEnv("DB_PORT", "5432")
+	user := getEnv("DB_USER", "vihi")
+	password := getEnv("DB_PASSWORD", "vihi123")
+	name := getEnv("DB_NAME", "vihi_video")
+	sslmode := getEnv("DB_SSLMODE", "disable")
+
+	return fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=%s",
+		user, password, host, port, name, sslmode)
 }
 
 // GetServerAddr returns the server address
