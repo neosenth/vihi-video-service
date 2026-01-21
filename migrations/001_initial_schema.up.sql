@@ -1,9 +1,7 @@
 -- ============================================================================
 -- vihi-video-service: Initial Schema Migration
 -- ============================================================================
-
--- Enable PostGIS extension for location-based queries
-CREATE EXTENSION IF NOT EXISTS postgis;
+-- NOTE: PostGIS extension is installed by db-init.sh (requires superuser)
 
 -- Create sounds table first (videos reference it)
 CREATE TABLE IF NOT EXISTS sounds (
