@@ -2,6 +2,9 @@
 -- vihi-video-service: Initial Schema Migration
 -- ============================================================================
 
+-- Enable PostGIS extension for location-based queries
+CREATE EXTENSION IF NOT EXISTS postgis;
+
 -- Create sounds table first (videos reference it)
 CREATE TABLE IF NOT EXISTS sounds (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -42,6 +45,12 @@ CREATE TABLE IF NOT EXISTS videos (
     place_name VARCHAR(255),
     place_id VARCHAR(100),
     
+    -- PostGIS geography column for efficient radius queries
+    location GEOGRAPHY(POINT, 4326),
+    
+    -- Soft delete
+    deleted_at TIMESTAMPTZ,
+    
     -- Stats (eventually consistent, may be updated via cache flush)
     view_count BIGINT DEFAULT 0,
     like_count BIGINT DEFAULT 0,
@@ -66,10 +75,22 @@ CREATE INDEX idx_videos_view_count ON videos(view_count DESC);
 CREATE INDEX idx_videos_user_visibility ON videos(user_id, visibility);
 CREATE INDEX idx_videos_status_visibility ON videos(status, visibility);
 CREATE INDEX idx_videos_description_search ON videos USING gin(to_tsvector('english', description));
+CREATE INDEX idx_videos_deleted_at ON videos(deleted_at) WHERE deleted_at IS NOT NULL;
+
+-- Composite index for feed queries (most common query pattern)
+CREATE INDEX idx_videos_feed ON videos(status, visibility, published_at DESC) 
+    WHERE status = 'ready' AND visibility = 'public' AND deleted_at IS NULL;
+
+-- Index for user feed with soft delete
+CREATE INDEX idx_videos_user_feed ON videos(user_id, published_at DESC) 
+    WHERE deleted_at IS NULL;
 
 -- Spatial index for location-based queries
 CREATE INDEX idx_videos_location ON videos(location_lat, location_lng) 
     WHERE location_lat IS NOT NULL AND location_lng IS NOT NULL;
+
+-- Spatial index on geography column
+CREATE INDEX idx_videos_location_geo ON videos USING GIST(location);
 
 -- Add FK from sounds to videos (for original_video_id)
 ALTER TABLE sounds 
@@ -84,6 +105,7 @@ CREATE TABLE IF NOT EXISTS video_files (
     quality VARCHAR(20),              -- '1080p', '720p', '480p', 'original'
     s3_bucket VARCHAR(100) NOT NULL,
     s3_key VARCHAR(500) NOT NULL,
+    original_filename VARCHAR(255),
     file_size BIGINT,
     mime_type VARCHAR(100),
     width INTEGER,
@@ -247,3 +269,19 @@ CREATE TRIGGER trigger_update_sound_count
     AFTER UPDATE OF sound_id ON videos
     FOR EACH ROW EXECUTE FUNCTION decrement_sound_use_count();
 
+-- Create trigger to auto-populate location column on insert/update
+CREATE OR REPLACE FUNCTION update_location_geography()
+RETURNS TRIGGER AS $$
+BEGIN
+    IF NEW.location_lat IS NOT NULL AND NEW.location_lng IS NOT NULL THEN
+        NEW.location := ST_SetSRID(ST_MakePoint(NEW.location_lng, NEW.location_lat), 4326)::geography;
+    ELSE
+        NEW.location := NULL;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trigger_update_location_geography
+    BEFORE INSERT OR UPDATE OF location_lat, location_lng ON videos
+    FOR EACH ROW EXECUTE FUNCTION update_location_geography();
