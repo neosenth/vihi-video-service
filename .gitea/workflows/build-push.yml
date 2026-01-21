@@ -3,6 +3,7 @@ name: Build and Push
 env:
   DOCKER_REGISTRY: cr.xsenth.com
   DOCKER_IMAGE: cr.xsenth.com/neosenth/vihi-video-service
+  DOCKER_CACHE: cr.xsenth.com/neosenth/cache:vihi-video-service
 
 on:
   push:
@@ -74,8 +75,8 @@ jobs:
           platforms: linux/amd64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=registry,ref=${{ env.DOCKER_IMAGE }}:buildcache
-          cache-to: type=inline
+          cache-from: type=registry,ref=${{ env.DOCKER_CACHE }}
+          cache-to: type=registry,ref=${{ env.DOCKER_CACHE }},mode=max
 
       - name: Image info
         run: |
@@ -83,4 +84,3 @@ jobs:
           echo "${{ steps.meta.outputs.tags }}" | while read -r tag; do
             echo "   - $tag"
           done
-
