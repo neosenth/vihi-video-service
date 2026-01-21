@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-
 # Build stage
 FROM golang:1.25-alpine AS builder
 
@@ -16,18 +14,14 @@ RUN chmod 600 /root/.netrc
 # Copy go mod files
 COPY go.mod go.sum ./
 
-# Download dependencies with cache mount
-RUN --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build \
-    go mod download
+# Download dependencies
+RUN go mod download
 
 # Copy source code
 COPY . .
 
-# Build the application with cache mount
-RUN --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /app/bin/vihi-video-service ./cmd/server
+# Build the application
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /app/bin/vihi-video-service ./cmd/server
 
 # Migrate stage - get golang-migrate binary
 FROM migrate/migrate:v4.17.0 AS migrate
@@ -69,3 +63,5 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
 
 # Run the application
 ENTRYPOINT ["./vihi-video-service"]
+
+
