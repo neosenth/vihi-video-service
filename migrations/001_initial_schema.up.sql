@@ -1,7 +1,17 @@
 -- ============================================================================
 -- vihi-video-service: Initial Schema Migration
 -- ============================================================================
--- NOTE: PostGIS extension is installed by db-init.sh (requires superuser)
+-- Enable PostGIS extension (conditional based on permission)
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_user WHERE usename = current_user AND usesuper = true) THEN
+        CREATE EXTENSION IF NOT EXISTS postgis;
+    ELSE
+        IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'postgis') THEN
+            RAISE NOTICE 'PostGIS extension not found and user % does not have permissions to create it. Ensure it is installed by an admin.', current_user;
+        END IF;
+    END IF;
+END $$;
 
 -- Create sounds table first (videos reference it)
 CREATE TABLE IF NOT EXISTS sounds (
