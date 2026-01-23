@@ -1,0 +1,65 @@
+version: '3.8'
+
+# Docker Compose configuration for materialized view refresh cron job
+# Usage: docker-compose -f docker-compose.cron.yml up -d
+
+services:
+  video-search-refresh:
+    image: postgres:18-alpine
+    container_name: video-search-refresh-cron
+    restart: unless-stopped
+    
+    # Use environment variables from .env or override
+    environment:
+      DB_HOST: ${DB_HOST:-localhost}
+      DB_PORT: ${DB_PORT:-5432}
+      DB_NAME: ${DB_NAME:-vihi_video}
+      DB_USER: ${DB_USER:-vihi}
+      DB_PASSWORD: ${DB_PASSWORD:-vihi123}
+      PGHOST: ${DB_HOST:-localhost}
+      PGPORT: ${DB_PORT:-5432}
+      PGUSER: ${DB_USER:-vihi}
+      PGPASSWORD: ${DB_PASSWORD:-vihi123}
+      PGDATABASE: ${DB_NAME:-vihi_video}
+    
+    # Mount the refresh script
+    volumes:
+      - ./scripts/refresh-search-index.sh:/usr/local/bin/refresh-search-index.sh:ro
+    
+    # Use cron to run the script every 10 minutes
+    command: >
+      sh -c "
+        chmod +x /usr/local/bin/refresh-search-index.sh &&
+        echo '*/10 * * * * /usr/local/bin/refresh-search-index.sh' | crontab - &&
+        crond -f -l 2
+      "
+    
+    # Alternative: Use a simple loop instead of cron (more reliable in Docker)
+    # Uncomment this and comment out the cron command above if you prefer:
+    # command: >
+    #   sh -c "
+    #     chmod +x /usr/local/bin/refresh-search-index.sh &&
+    #     while true; do
+    #       /usr/local/bin/refresh-search-index.sh
+    #       sleep 600
+    #     done
+    #   "
+    
+    networks:
+      - vihi-network
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: '0.2'
+          memory: 128M
+        reservations:
+          cpus: '0.05'
+          memory: 64M
+
+networks:
+  vihi-network:
+    external: true
+    # Or create it if it doesn't exist:
+    # driver: bridge

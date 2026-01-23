@@ -1086,11 +1086,22 @@ func (s *VideoService) GetVideosByLocation(ctx context.Context, lat, lng, radius
 	return videos, total, nil
 }
 
-// SearchVideos searches videos by description
+// SearchVideos searches videos by description and hashtags
+// Uses improved search method with materialized view for better performance and hashtag search
 func (s *VideoService) SearchVideos(ctx context.Context, query string, limit, offset int) ([]*models.Video, int64, error) {
 	limit, offset = s.normalizePagination(limit, offset)
 
-	videos, total, err := s.videoRepo.SearchByDescription(ctx, query, limit, offset)
+	// Try improved search method first (uses materialized view)
+	videos, total, err := s.videoRepo.SearchByDescriptionImproved(ctx, query, limit, offset)
+	if err != nil {
+		// Fallback to direct join method if materialized view is not available
+		videos, total, err = s.videoRepo.SearchByDescriptionWithHashtags(ctx, query, limit, offset)
+		if err != nil {
+			// Final fallback to basic description-only search
+			videos, total, err = s.videoRepo.SearchByDescription(ctx, query, limit, offset)
+		}
+	}
+
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to search videos: %w", err)
 	}
@@ -1158,6 +1169,17 @@ func (s *VideoService) GetTrendingSounds(ctx context.Context, limit int) ([]*mod
 func (s *VideoService) SearchSounds(ctx context.Context, query string, limit, offset int) ([]*models.Sound, int64, error) {
 	limit, offset = s.normalizePagination(limit, offset)
 	return s.soundRepo.Search(ctx, query, limit, offset)
+}
+
+// SearchHashtags searches hashtags by prefix
+func (s *VideoService) SearchHashtags(ctx context.Context, query string, limit int) ([]*models.Hashtag, error) {
+	if limit <= 0 {
+		limit = s.config.DefaultPageSize
+	}
+	if limit > s.config.MaxPageSize {
+		limit = s.config.MaxPageSize
+	}
+	return s.hashtagRepo.Search(ctx, query, limit)
 }
 
 // GetProcessingStatus retrieves the processing status for a video

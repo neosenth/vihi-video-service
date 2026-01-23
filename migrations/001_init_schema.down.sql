@@ -1,6 +1,26 @@
 -- ============================================================================
--- vihi-video-service: Schema Rollback
+-- Video Service: Initial Schema Rollback
 -- ============================================================================
+-- This rollback script reverses all schema changes from the initial migration
+-- ============================================================================
+
+-- Drop search ranking function
+DROP FUNCTION IF EXISTS calculate_video_search_rank(tsquery, TEXT, BIGINT, BIGINT, TIMESTAMP WITH TIME ZONE);
+
+-- Drop refresh function
+DROP FUNCTION IF EXISTS refresh_video_search_index();
+
+-- Drop materialized view and its indexes
+DROP INDEX IF EXISTS idx_video_search_index_fts;
+DROP INDEX IF EXISTS idx_video_search_index_id;
+DROP INDEX IF EXISTS idx_video_search_index_status_visibility;
+DROP MATERIALIZED VIEW IF EXISTS video_search_index;
+
+-- Drop search indexes
+DROP INDEX IF EXISTS idx_videos_description_trgm;
+DROP INDEX IF EXISTS idx_videos_search_status_visibility_published;
+DROP INDEX IF EXISTS idx_videos_search_user_published;
+DROP INDEX IF EXISTS idx_videos_search_trending;
 
 -- Drop triggers
 DROP TRIGGER IF EXISTS trigger_update_location_geography ON videos;
@@ -22,6 +42,13 @@ DROP FUNCTION IF EXISTS decrement_hashtag_use_count();
 DROP FUNCTION IF EXISTS increment_hashtag_use_count();
 DROP FUNCTION IF EXISTS update_updated_at_column();
 
+-- Drop hashtag improvement indexes
+DROP INDEX IF EXISTS idx_video_hashtags_video_created;
+DROP INDEX IF EXISTS idx_video_hashtags_hashtag_created;
+DROP INDEX IF EXISTS idx_hashtags_name_fts;
+DROP INDEX IF EXISTS idx_hashtags_featured;
+DROP INDEX IF EXISTS idx_hashtags_category;
+
 -- Drop tables (order matters due to foreign keys)
 DROP TABLE IF EXISTS upload_sessions;
 DROP TABLE IF EXISTS video_mentions;
@@ -35,5 +62,6 @@ ALTER TABLE sounds DROP CONSTRAINT IF EXISTS fk_sounds_original_video;
 DROP TABLE IF EXISTS videos;
 DROP TABLE IF EXISTS sounds;
 
--- Drop extension
-DROP EXTENSION IF EXISTS postgis;
+-- Note: Extensions are not dropped (may be used by other tables)
+-- DROP EXTENSION IF EXISTS pg_trgm;
+-- DROP EXTENSION IF EXISTS postgis;

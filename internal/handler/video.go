@@ -668,6 +668,28 @@ func (h *VideoServiceHandler) SearchSounds(
 	return connect.NewResponse(resp), nil
 }
 
+// SearchHashtags searches hashtags
+func (h *VideoServiceHandler) SearchHashtags(
+	ctx context.Context,
+	req *connect.Request[videov1.SearchHashtagsRequest],
+) (*connect.Response[videov1.SearchHashtagsResponse], error) {
+	limit := int(req.Msg.GetLimit())
+	if limit <= 0 {
+		limit = 20
+	}
+
+	hashtags, err := h.videoService.SearchHashtags(ctx, req.Msg.GetQuery(), limit)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	resp := &videov1.SearchHashtagsResponse{
+		Hashtags: hashtagsToProto(hashtags),
+	}
+
+	return connect.NewResponse(resp), nil
+}
+
 // GetProcessingStatus retrieves processing status
 func (h *VideoServiceHandler) GetProcessingStatus(
 	ctx context.Context,
@@ -935,6 +957,18 @@ func soundsToProto(sounds []*models.Sound) []*videov1.Sound {
 	result := make([]*videov1.Sound, len(sounds))
 	for i, s := range sounds {
 		result[i] = soundToProto(s)
+	}
+	return result
+}
+
+func hashtagsToProto(hashtags []*models.Hashtag) []*videov1.Hashtag {
+	result := make([]*videov1.Hashtag, len(hashtags))
+	for i, h := range hashtags {
+		result[i] = &videov1.Hashtag{
+			Id:       h.ID.String(),
+			Name:     h.Name,
+			UseCount: h.UseCount,
+		}
 	}
 	return result
 }
