@@ -822,6 +822,150 @@ func (h *VideoServiceHandler) IncrementViewCount(
 	}), nil
 }
 
+// =========================================================================
+// Internal RPCs (Service-to-Service only)
+// =========================================================================
+
+// UpdateVideoStatus updates the processing status of a video (called by media-service)
+func (h *VideoServiceHandler) UpdateVideoStatus(
+	ctx context.Context,
+	req *connect.Request[videov1.UpdateVideoStatusRequest],
+) (*connect.Response[videov1.UpdateVideoStatusResponse], error) {
+	// TODO: Add service-to-service authentication check
+	// For now, we trust that this is only called by media-service
+	
+	videoID, err := uuid.Parse(req.Msg.GetVideoId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid video_id")
+	}
+
+	// Convert proto status to string
+	status := statusFromProto(req.Msg.GetStatus())
+	if status == "" {
+		return nil, errutil.NewInvalidArgumentError("invalid status")
+	}
+
+	input := service.UpdateVideoStatusInput{
+		VideoID: videoID,
+		Status:  status,
+	}
+
+	if req.Msg.ErrorMessage != nil {
+		input.ErrorMessage = req.Msg.ErrorMessage
+	}
+
+	err = h.videoService.UpdateVideoStatus(ctx, input)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	return connect.NewResponse(&videov1.UpdateVideoStatusResponse{
+		Success: true,
+	}), nil
+}
+
+// AddVideoFile registers a processed video file (called by media-service)
+func (h *VideoServiceHandler) AddVideoFile(
+	ctx context.Context,
+	req *connect.Request[videov1.AddVideoFileRequest],
+) (*connect.Response[videov1.AddVideoFileResponse], error) {
+	// TODO: Add service-to-service authentication check
+	
+	videoID, err := uuid.Parse(req.Msg.GetVideoId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid video_id")
+	}
+
+	input := service.AddVideoFileInput{
+		VideoID:  videoID,
+		FileType: req.Msg.GetFileType(),
+		S3Bucket: req.Msg.GetS3Bucket(),
+		S3Key:    req.Msg.GetS3Key(),
+		FileSize: req.Msg.GetFileSize(),
+	}
+
+	if req.Msg.Quality != nil {
+		input.Quality = req.Msg.Quality
+	}
+	if req.Msg.DurationMs != nil {
+		input.DurationMs = req.Msg.DurationMs
+	}
+	if req.Msg.Width != nil {
+		input.Width = req.Msg.Width
+	}
+	if req.Msg.Height != nil {
+		input.Height = req.Msg.Height
+	}
+	if req.Msg.Bitrate != nil {
+		input.Bitrate = req.Msg.Bitrate
+	}
+
+	fileID, err := h.videoService.AddVideoFile(ctx, input)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	return connect.NewResponse(&videov1.AddVideoFileResponse{
+		Success: true,
+		FileId:  fileID.String(),
+	}), nil
+}
+
+// BatchAddVideoFiles registers multiple processed video files (called by media-service)
+func (h *VideoServiceHandler) BatchAddVideoFiles(
+	ctx context.Context,
+	req *connect.Request[videov1.BatchAddVideoFilesRequest],
+) (*connect.Response[videov1.BatchAddVideoFilesResponse], error) {
+	// TODO: Add service-to-service authentication check
+	
+	videoID, err := uuid.Parse(req.Msg.GetVideoId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid video_id")
+	}
+
+	// Convert proto files to service input
+	files := make([]service.AddVideoFileInput, len(req.Msg.GetFiles()))
+	for i, f := range req.Msg.GetFiles() {
+		files[i] = service.AddVideoFileInput{
+			VideoID:  videoID,
+			FileType: f.GetFileType(),
+			S3Bucket: f.GetS3Bucket(),
+			S3Key:    f.GetS3Key(),
+			FileSize: f.GetFileSize(),
+		}
+		if f.Quality != nil {
+			files[i].Quality = f.Quality
+		}
+		if f.DurationMs != nil {
+			files[i].DurationMs = f.DurationMs
+		}
+		if f.Width != nil {
+			files[i].Width = f.Width
+		}
+		if f.Height != nil {
+			files[i].Height = f.Height
+		}
+		if f.Bitrate != nil {
+			files[i].Bitrate = f.Bitrate
+		}
+	}
+
+	input := service.BatchAddVideoFilesInput{
+		VideoID: videoID,
+		Files:   files,
+	}
+
+	filesAdded, err := h.videoService.BatchAddVideoFiles(ctx, input)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+
+	return connect.NewResponse(&videov1.BatchAddVideoFilesResponse{
+		Success:    true,
+		FilesAdded: int32(filesAdded),
+	}), nil
+}
+
 // Helper functions for proto conversion
 
 func videoToProto(v *models.Video) *videov1.Video {
@@ -1020,6 +1164,25 @@ func statusToProto(status string) videov1.VideoStatus {
 		return videov1.VideoStatus_VIDEO_STATUS_DELETED
 	default:
 		return videov1.VideoStatus_VIDEO_STATUS_UNSPECIFIED
+	}
+}
+
+func statusFromProto(status videov1.VideoStatus) string {
+	switch status {
+	case videov1.VideoStatus_VIDEO_STATUS_PENDING:
+		return models.VideoStatusPending
+	case videov1.VideoStatus_VIDEO_STATUS_UPLOADING:
+		return models.VideoStatusUploading
+	case videov1.VideoStatus_VIDEO_STATUS_PROCESSING:
+		return models.VideoStatusProcessing
+	case videov1.VideoStatus_VIDEO_STATUS_READY:
+		return models.VideoStatusReady
+	case videov1.VideoStatus_VIDEO_STATUS_FAILED:
+		return models.VideoStatusFailed
+	case videov1.VideoStatus_VIDEO_STATUS_DELETED:
+		return models.VideoStatusDeleted
+	default:
+		return ""
 	}
 }
 

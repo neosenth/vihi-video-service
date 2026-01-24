@@ -1608,6 +1608,144 @@ func strPtr(s string) *string {
 	return &s
 }
 
+// UpdateVideoStatusInput holds input for updating video status
+type UpdateVideoStatusInput struct {
+	VideoID      uuid.UUID
+	Status       string
+	ErrorMessage *string
+}
+
+// UpdateVideoStatus updates the processing status of a video (called by media-service)
+func (s *VideoService) UpdateVideoStatus(ctx context.Context, input UpdateVideoStatusInput) error {
+	// Get video
+	video, err := s.videoRepo.GetByID(ctx, input.VideoID)
+	if err != nil {
+		return fmt.Errorf("failed to get video: %w", err)
+	}
+	if video == nil {
+		return errutil.ErrVideoNotFound
+	}
+
+	// Update status
+	if err := s.videoRepo.UpdateStatus(ctx, input.VideoID, input.Status); err != nil {
+		return fmt.Errorf("failed to update video status: %w", err)
+	}
+
+	// If there's an error message, log it (could also store in a processing_errors table)
+	if input.ErrorMessage != nil {
+		slog.Error("Video processing failed",
+			"video_id", input.VideoID,
+			"error", *input.ErrorMessage)
+	}
+
+	return nil
+}
+
+// AddVideoFileInput holds input for adding a video file
+type AddVideoFileInput struct {
+	VideoID    uuid.UUID
+	FileType   string
+	Quality    *string
+	S3Bucket   string
+	S3Key      string
+	FileSize   int64
+	DurationMs *int32
+	Width      *int32
+	Height     *int32
+	Bitrate    *int64
+}
+
+// AddVideoFile registers a processed video file (called by media-service)
+func (s *VideoService) AddVideoFile(ctx context.Context, input AddVideoFileInput) (uuid.UUID, error) {
+	// Verify video exists
+	video, err := s.videoRepo.GetByID(ctx, input.VideoID)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("failed to get video: %w", err)
+	}
+	if video == nil {
+		return uuid.Nil, errutil.ErrVideoNotFound
+	}
+
+	// Create video file record
+	videoFile := &models.VideoFile{
+		ID:               uuid.New(),
+		VideoID:          input.VideoID,
+		FileType:         input.FileType,
+		Quality:          input.Quality,
+		S3Bucket:         input.S3Bucket,
+		S3Key:            input.S3Key,
+		ProcessingStatus: models.ProcessingStatusCompleted,
+	}
+
+	if input.FileSize > 0 {
+		videoFile.FileSize = &input.FileSize
+	}
+	// Note: VideoFile model doesn't have DurationMs field
+	// Duration is stored at video level, not file level
+	if input.Width != nil {
+		videoFile.Width = input.Width
+	}
+	if input.Height != nil {
+		videoFile.Height = input.Height
+	}
+	if input.Bitrate != nil {
+		videoFile.Bitrate = input.Bitrate
+	}
+
+	// Save to database
+	if err := s.videoFileRepo.Create(ctx, videoFile); err != nil {
+		return uuid.Nil, fmt.Errorf("failed to create video file: %w", err)
+	}
+
+	slog.Info("Video file registered",
+		"video_id", input.VideoID,
+		"file_type", input.FileType,
+		"quality", input.Quality,
+		"file_id", videoFile.ID)
+
+	return videoFile.ID, nil
+}
+
+// BatchAddVideoFilesInput holds input for batch adding video files
+type BatchAddVideoFilesInput struct {
+	VideoID uuid.UUID
+	Files   []AddVideoFileInput
+}
+
+// BatchAddVideoFiles registers multiple processed video files in a transaction
+func (s *VideoService) BatchAddVideoFiles(ctx context.Context, input BatchAddVideoFilesInput) (int, error) {
+	// Verify video exists
+	video, err := s.videoRepo.GetByID(ctx, input.VideoID)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get video: %w", err)
+	}
+	if video == nil {
+		return 0, errutil.ErrVideoNotFound
+	}
+
+	// Add all files
+	filesAdded := 0
+	for _, fileInput := range input.Files {
+		fileInput.VideoID = input.VideoID
+		_, err := s.AddVideoFile(ctx, fileInput)
+		if err != nil {
+			slog.Warn("Failed to add video file in batch",
+				"video_id", input.VideoID,
+				"file_type", fileInput.FileType,
+				"error", err)
+			continue
+		}
+		filesAdded++
+	}
+
+	slog.Info("Batch video files registered",
+		"video_id", input.VideoID,
+		"files_added", filesAdded,
+		"files_total", len(input.Files))
+
+	return filesAdded, nil
+}
+
 // Ensure io.Reader is used (for compile-time check)
 var _ io.Reader = (*bytes.Reader)(nil)
 

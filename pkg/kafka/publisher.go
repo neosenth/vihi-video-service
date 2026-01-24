@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,14 +14,14 @@ import (
 
 // PublisherConfig holds the Kafka publisher configuration
 type PublisherConfig struct {
-	Brokers          []string
-	ProcessingTopic  string
-	StatusTopic      string
-	WriteTimeout     time.Duration
-	RequiredAcks     int
-	MaxRetries       int
-	BatchSize        int
-	BatchTimeout     time.Duration
+	Brokers         []string
+	ProcessingTopic string
+	StatusTopic     string
+	WriteTimeout    time.Duration
+	RequiredAcks    int
+	MaxRetries      int
+	BatchSize       int
+	BatchTimeout    time.Duration
 }
 
 // Publisher handles publishing video processing events to Kafka
@@ -34,6 +36,12 @@ type Publisher struct {
 func NewPublisher(cfg PublisherConfig) (*Publisher, error) {
 	if len(cfg.Brokers) == 0 {
 		return nil, fmt.Errorf("no Kafka brokers configured")
+	}
+
+	// Ensure topics exist
+	topics := []string{cfg.ProcessingTopic, cfg.StatusTopic}
+	if err := ensureTopics(cfg.Brokers, topics); err != nil {
+		return nil, fmt.Errorf("failed to ensure topics: %w", err)
 	}
 
 	writeTimeout := cfg.WriteTimeout
@@ -88,6 +96,58 @@ func NewPublisher(cfg PublisherConfig) (*Publisher, error) {
 	}, nil
 }
 
+// ensureTopics checks if topics exist and creates them if not
+func ensureTopics(brokers []string, topics []string) error {
+	if len(brokers) == 0 {
+		return fmt.Errorf("no brokers provided")
+	}
+
+	// Connect to the first broker to get controller info
+	conn, err := kafka.Dial("tcp", brokers[0])
+	if err != nil {
+		return fmt.Errorf("failed to dial broker: %w", err)
+	}
+	defer conn.Close()
+
+	controller, err := conn.Controller()
+	if err != nil {
+		return fmt.Errorf("failed to get controller: %w", err)
+	}
+
+	// Connect to controller to create topics
+	controllerConn, err := kafka.Dial("tcp", net.JoinHostPort(controller.Host, strconv.Itoa(controller.Port)))
+	if err != nil {
+		return fmt.Errorf("failed to dial controller: %w", err)
+	}
+	defer controllerConn.Close()
+
+	topicConfigs := []kafka.TopicConfig{}
+	existingTopics := make(map[string]bool)
+
+	for _, topic := range topics {
+		if topic == "" || existingTopics[topic] {
+			continue
+		}
+		topicConfigs = append(topicConfigs, kafka.TopicConfig{
+			Topic:             topic,
+			NumPartitions:     3, // Default to 3 partitions
+			ReplicationFactor: 1, // Default to 1 replication
+		})
+		existingTopics[topic] = true
+	}
+
+	if len(topicConfigs) == 0 {
+		return nil
+	}
+
+	err = controllerConn.CreateTopics(topicConfigs...)
+	if err != nil {
+		return fmt.Errorf("failed to create topics (some might already exist): %w", err)
+	}
+
+	return nil
+}
+
 // Close closes the Kafka writers
 func (p *Publisher) Close() error {
 	var err error
@@ -131,11 +191,11 @@ type VideoProcessingStatusEvent struct {
 
 // VideoDeletedEvent is published when a video is deleted
 type VideoDeletedEvent struct {
-	EventType string      `json:"event_type"`
-	VideoID   uuid.UUID   `json:"video_id"`
-	UserID    uuid.UUID   `json:"user_id"`
+	EventType string          `json:"event_type"`
+	VideoID   uuid.UUID       `json:"video_id"`
+	UserID    uuid.UUID       `json:"user_id"`
 	Files     []FileReference `json:"files"`
-	Timestamp int64       `json:"timestamp"`
+	Timestamp int64           `json:"timestamp"`
 }
 
 // PublishVideoUploadCompleted publishes an upload completed event
@@ -215,4 +275,3 @@ func (p *Publisher) PublishThumbnailUploaded(ctx context.Context, event Thumbnai
 
 	return p.publishToProcessing(ctx, event.VideoID.String(), event)
 }
-
