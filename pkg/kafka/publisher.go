@@ -97,52 +97,70 @@ func NewPublisher(cfg PublisherConfig) (*Publisher, error) {
 }
 
 // ensureTopics checks if topics exist and creates them if not
+// ensureTopics checks if topics exist and creates only the missing ones
 func ensureTopics(brokers []string, topics []string) error {
 	if len(brokers) == 0 {
 		return fmt.Errorf("no brokers provided")
 	}
 
-	// Connect to the first broker to get controller info
+	// Dial the first broker
 	conn, err := kafka.Dial("tcp", brokers[0])
 	if err != nil {
 		return fmt.Errorf("failed to dial broker: %w", err)
 	}
 	defer conn.Close()
 
+	// Get list of existing partitions (and thus topics)
+	partitions, err := conn.ReadPartitions()
+	if err != nil {
+		return fmt.Errorf("failed to read partitions: %w", err)
+	}
+
+	existingTopics := make(map[string]bool)
+	for _, p := range partitions {
+		existingTopics[p.Topic] = true
+	}
+
+	// Identify missing topics
+	var missingTopics []string
+	seen := make(map[string]bool)
+	for _, topic := range topics {
+		if topic == "" {
+			continue
+		}
+		if !existingTopics[topic] && !seen[topic] {
+			missingTopics = append(missingTopics, topic)
+			seen[topic] = true
+		}
+	}
+
+	if len(missingTopics) == 0 {
+		return nil
+	}
+
+	// Connect to the controller to create topics
 	controller, err := conn.Controller()
 	if err != nil {
 		return fmt.Errorf("failed to get controller: %w", err)
 	}
 
-	// Connect to controller to create topics
 	controllerConn, err := kafka.Dial("tcp", net.JoinHostPort(controller.Host, strconv.Itoa(controller.Port)))
 	if err != nil {
 		return fmt.Errorf("failed to dial controller: %w", err)
 	}
 	defer controllerConn.Close()
 
-	topicConfigs := []kafka.TopicConfig{}
-	existingTopics := make(map[string]bool)
-
-	for _, topic := range topics {
-		if topic == "" || existingTopics[topic] {
-			continue
-		}
+	var topicConfigs []kafka.TopicConfig
+	for _, topic := range missingTopics {
 		topicConfigs = append(topicConfigs, kafka.TopicConfig{
 			Topic:             topic,
-			NumPartitions:     3, // Default to 3 partitions
-			ReplicationFactor: 1, // Default to 1 replication
+			NumPartitions:     3,
+			ReplicationFactor: 1,
 		})
-		existingTopics[topic] = true
 	}
 
-	if len(topicConfigs) == 0 {
-		return nil
-	}
-
-	err = controllerConn.CreateTopics(topicConfigs...)
-	if err != nil {
-		return fmt.Errorf("failed to create topics (some might already exist): %w", err)
+	if err := controllerConn.CreateTopics(topicConfigs...); err != nil {
+		return fmt.Errorf("failed to create topics: %w", err)
 	}
 
 	return nil
