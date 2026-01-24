@@ -80,6 +80,8 @@ type ServiceConfig struct {
 	DefaultPageSize   int
 	MaxPageSize       int
 	TrendingSoundsMin int64
+	ServiceName       string           // Name of this service
+	InternalEndpoints map[string]bool  // Service-to-service only RPCs
 }
 
 // UserServiceConfig holds User Service client configuration
@@ -144,6 +146,8 @@ func Load() (*Config, error) {
 			DefaultPageSize:   getEnvInt("DEFAULT_PAGE_SIZE", 20),
 			MaxPageSize:       getEnvInt("MAX_PAGE_SIZE", 100),
 			TrendingSoundsMin: getEnvInt64("TRENDING_SOUNDS_MIN", 10),
+			ServiceName:       getEnv("SERVICE_NAME", "video-service"),
+			InternalEndpoints: make(map[string]bool),
 		},
 		UserService: UserServiceConfig{
 			URL:      getEnv("USER_SERVICE_URL", "http://localhost:8001"),

@@ -124,9 +124,10 @@ func main() {
 
 	// Initialize User Service client
 	userClient := client.NewUserClient(client.UserClientConfig{
-		BaseURL:  cfg.UserService.URL,
-		Timeout:  cfg.UserService.Timeout,
-		CacheTTL: cfg.UserService.CacheTTL,
+		BaseURL:     cfg.UserService.URL,
+		Timeout:     cfg.UserService.Timeout,
+		CacheTTL:    cfg.UserService.CacheTTL,
+		ServiceName: cfg.Service.ServiceName,
 	})
 	logger.Info("Initialized User Service client", "url", cfg.UserService.URL)
 
@@ -167,7 +168,7 @@ func main() {
 
 	// Create interceptors
 	interceptors := connect.WithInterceptors(
-		middleware.NewAuthInterceptor(),
+		middleware.NewAuthInterceptor(cfg),
 	)
 
 	// Create HTTP mux

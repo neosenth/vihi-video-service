@@ -2,24 +2,71 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"connectrpc.com/connect"
+
+	"vihi-video-service/internal/config"
+)
+
+// Headers set by the gateway after JWT validation
+const (
+	HeaderUserID        = "X-User-ID"
+	HeaderAuthenticated = "X-Authenticated"
+)
+
+// Headers for service-to-service communication
+const (
+	HeaderServiceName = "X-Service-Name" // Name of the calling service
 )
 
 // AuthInterceptor extracts authentication information from requests
-type AuthInterceptor struct{}
+type AuthInterceptor struct {
+	cfg *config.Config
+}
 
 // NewAuthInterceptor creates a new auth interceptor
-func NewAuthInterceptor() *AuthInterceptor {
-	return &AuthInterceptor{}
+func NewAuthInterceptor(cfg *config.Config) *AuthInterceptor {
+	return &AuthInterceptor{cfg: cfg}
 }
 
 // WrapUnary implements connect.Interceptor for unary RPCs
 func (i *AuthInterceptor) WrapUnary(next connect.UnaryFunc) connect.UnaryFunc {
 	return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
+		procedure := req.Spec().Procedure
+
+		// Check if this is an internal-only endpoint (service-to-service only)
+		if i.cfg.Service.InternalEndpoints[procedure] {
+			// Internal endpoint - validate service header
+			serviceName := req.Header().Get(HeaderServiceName)
+			if serviceName == "" {
+				return nil, connect.NewError(
+					connect.CodePermissionDenied,
+					errors.New("internal endpoint - service header required"),
+				)
+			}
+
+			// Block if request has gateway auth headers (means it came via gateway routing)
+			// Gateway auth headers indicate the request was routed through the gateway
+			// Internal endpoints should only be accessible via direct service-to-service calls
+			userID := req.Header().Get(HeaderUserID)
+			authenticated := req.Header().Get(HeaderAuthenticated)
+			if userID != "" || authenticated != "" {
+				return nil, connect.NewError(
+					connect.CodePermissionDenied,
+					errors.New("internal endpoint - cannot be accessed via gateway"),
+				)
+			}
+
+			// Internal endpoint - skip user authentication
+			// Service-to-service calls don't need user context
+			return next(ctx, req)
+		}
+
+		// All other endpoints require user authentication via gateway
 		// Extract user ID from header (set by gateway after token validation)
-		userID := req.Header().Get("X-User-ID")
+		userID := req.Header().Get(HeaderUserID)
 		if userID != "" {
 			ctx = context.WithValue(ctx, "user_id", userID)
 		}

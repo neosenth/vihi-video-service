@@ -18,8 +18,9 @@ import (
 
 // UserClient handles communication with the User Service
 type UserClient struct {
-	client userv1connect.UserServiceClient
-	cache  *userCache
+	client      userv1connect.UserServiceClient
+	cache       *userCache
+	serviceName string // Name of this service for service-to-service calls
 }
 
 // userCache provides in-memory caching for user summaries
@@ -40,6 +41,7 @@ type UserClientConfig struct {
 	Timeout      time.Duration
 	CacheTTL     time.Duration
 	MaxCacheSize int
+	ServiceName  string // Name of this service
 }
 
 // NewUserClient creates a new User Service client
@@ -60,7 +62,8 @@ func NewUserClient(cfg UserClientConfig) *UserClient {
 	}
 
 	return &UserClient{
-		client: client,
+		client:      client,
+		serviceName: cfg.ServiceName,
 		cache: &userCache{
 			entries: make(map[uuid.UUID]*cachedUser),
 			ttl:     cacheTTL,
@@ -75,10 +78,13 @@ func (c *UserClient) GetUserSummary(ctx context.Context, userID uuid.UUID) (*mod
 		return summary, nil
 	}
 
-	// Fetch from User Service
+	// Fetch from User Service (internal endpoint - service-to-service only)
 	req := connect.NewRequest(&userv1.GetUserRequest{
 		Id: userID.String(),
 	})
+
+	// Add service header for internal endpoint access
+	req.Header().Set("X-Service-Name", c.serviceName)
 
 	resp, err := c.client.GetUser(ctx, req)
 	if err != nil {
