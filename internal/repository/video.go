@@ -24,6 +24,8 @@ func NewVideoRepository(db *sqlx.DB) *VideoRepository {
 	return &VideoRepository{db: db}
 }
 
+const videoSelectColumns = "id, user_id, description, status, visibility, duration_ms, sound_id, sound_start_ms, location_lat, location_lng, place_name, place_id, view_count, like_count, comment_count, share_count, save_count, published_at, created_at, updated_at, deleted_at"
+
 // Create inserts a new video into the database
 func (r *VideoRepository) Create(ctx context.Context, video *models.Video) error {
 	query := `
@@ -57,7 +59,7 @@ func (r *VideoRepository) Create(ctx context.Context, video *models.Video) error
 
 // GetByID retrieves a video by its ID (excludes soft-deleted videos)
 func (r *VideoRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.Video, error) {
-	query := `SELECT * FROM videos WHERE id = $1 AND deleted_at IS NULL`
+	query := fmt.Sprintf(`SELECT %s FROM videos WHERE id = $1 AND deleted_at IS NULL`, videoSelectColumns)
 
 	var video models.Video
 	if err := r.db.GetContext(ctx, &video, query, id); err != nil {
@@ -165,11 +167,11 @@ func (r *VideoRepository) ListByUserID(ctx context.Context, userID uuid.UUID, vi
 
 	// Get videos
 	query := fmt.Sprintf(`
-		SELECT * FROM videos 
+		SELECT %s FROM videos 
 		WHERE %s
 		ORDER BY created_at DESC
 		LIMIT $%d OFFSET $%d
-	`, whereClause, len(args)+1, len(args)+2)
+	`, videoSelectColumns, whereClause, len(args)+1, len(args)+2)
 
 	args = append(args, limit, offset)
 
@@ -191,12 +193,12 @@ func (r *VideoRepository) ListPublic(ctx context.Context, limit, offset int) ([]
 	}
 
 	// Get videos - uses idx_videos_feed partial index
-	query := `
-		SELECT * FROM videos 
+	query := fmt.Sprintf(`
+		SELECT %s FROM videos 
 		WHERE visibility = $1 AND status = $2 AND deleted_at IS NULL
 		ORDER BY published_at DESC NULLS LAST
 		LIMIT $3 OFFSET $4
-	`
+	`, videoSelectColumns)
 
 	var videos []*models.Video
 	if err := r.db.SelectContext(ctx, &videos, query, models.VideoVisibilityPublic, models.VideoStatusReady, limit, offset); err != nil {
@@ -208,12 +210,12 @@ func (r *VideoRepository) ListPublic(ctx context.Context, limit, offset int) ([]
 
 // ListByStatus retrieves videos by status with pagination
 func (r *VideoRepository) ListByStatus(ctx context.Context, status string, limit, offset int) ([]*models.Video, error) {
-	query := `
-		SELECT * FROM videos 
+	query := fmt.Sprintf(`
+		SELECT %s FROM videos 
 		WHERE status = $1
 		ORDER BY created_at DESC
 		LIMIT $2 OFFSET $3
-	`
+	`, videoSelectColumns)
 
 	var videos []*models.Video
 	if err := r.db.SelectContext(ctx, &videos, query, status, limit, offset); err != nil {
@@ -233,12 +235,12 @@ func (r *VideoRepository) ListBySoundID(ctx context.Context, soundID uuid.UUID, 
 	}
 
 	// Get videos
-	query := `
-		SELECT * FROM videos 
+	query := fmt.Sprintf(`
+		SELECT %s FROM videos 
 		WHERE sound_id = $1 AND visibility = $2 AND status = $3
 		ORDER BY published_at DESC
 		LIMIT $4 OFFSET $5
-	`
+	`, videoSelectColumns)
 
 	var videos []*models.Video
 	if err := r.db.SelectContext(ctx, &videos, query, soundID, models.VideoVisibilityPublic, models.VideoStatusReady, limit, offset); err != nil {
@@ -279,13 +281,13 @@ func (r *VideoRepository) SearchByDescription(ctx context.Context, query string,
 	}
 
 	// Get videos
-	sql := `
-		SELECT * FROM videos 
+	sql := fmt.Sprintf(`
+		SELECT %s FROM videos 
 		WHERE visibility = $1 AND status = $2 
 		AND to_tsvector('english', COALESCE(description, '')) @@ to_tsquery('english', $3)
 		ORDER BY published_at DESC
 		LIMIT $4 OFFSET $5
-	`
+	`, videoSelectColumns)
 
 	var videos []*models.Video
 	if err := r.db.SelectContext(ctx, &videos, sql, models.VideoVisibilityPublic, models.VideoStatusReady, searchQuery, limit, offset); err != nil {
@@ -320,8 +322,8 @@ func (r *VideoRepository) ListByLocation(ctx context.Context, lat, lng, radiusKm
 		return nil, 0, fmt.Errorf("failed to count videos by location: %w", err)
 	}
 
-	query := `
-		SELECT * FROM videos
+	query := fmt.Sprintf(`
+		SELECT %s FROM videos
 		WHERE visibility = $1 AND status = $2
 		AND location_lat IS NOT NULL AND location_lng IS NOT NULL
 		AND (
@@ -339,7 +341,7 @@ func (r *VideoRepository) ListByLocation(ctx context.Context, lat, lng, radiusKm
 			)
 		)
 		LIMIT $7 OFFSET $8
-	`
+	`, videoSelectColumns)
 
 	var videos []*models.Video
 	if err := r.db.SelectContext(ctx, &videos, query,
