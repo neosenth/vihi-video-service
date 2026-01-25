@@ -23,6 +23,8 @@ func NewHashtagRepository(db *sqlx.DB) *HashtagRepository {
 	return &HashtagRepository{db: db}
 }
 
+const hashtagSelectColumns = "id, name, use_count, created_at, updated_at"
+
 // Create inserts a new hashtag into the database
 func (r *HashtagRepository) Create(ctx context.Context, hashtag *models.Hashtag) error {
 	query := `
@@ -49,7 +51,7 @@ func (r *HashtagRepository) Create(ctx context.Context, hashtag *models.Hashtag)
 
 // GetByID retrieves a hashtag by its ID
 func (r *HashtagRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.Hashtag, error) {
-	query := `SELECT * FROM hashtags WHERE id = $1`
+	query := fmt.Sprintf(`SELECT %s FROM hashtags WHERE id = $1`, hashtagSelectColumns)
 
 	var hashtag models.Hashtag
 	if err := r.db.GetContext(ctx, &hashtag, query, id); err != nil {
@@ -65,7 +67,7 @@ func (r *HashtagRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.
 // GetByName retrieves a hashtag by its name
 func (r *HashtagRepository) GetByName(ctx context.Context, name string) (*models.Hashtag, error) {
 	name = models.NormalizeHashtag(name)
-	query := `SELECT * FROM hashtags WHERE name = $1`
+	query := fmt.Sprintf(`SELECT %s FROM hashtags WHERE name = $1`, hashtagSelectColumns)
 
 	var hashtag models.Hashtag
 	if err := r.db.GetContext(ctx, &hashtag, query, name); err != nil {
@@ -130,12 +132,12 @@ func (r *HashtagRepository) GetTrending(ctx context.Context, limit int) ([]*mode
 		limit = 20
 	}
 
-	query := `
-		SELECT * FROM hashtags 
+	query := fmt.Sprintf(`
+		SELECT %s FROM hashtags 
 		WHERE use_count > 0
 		ORDER BY use_count DESC
 		LIMIT $1
-	`
+	`, hashtagSelectColumns)
 
 	var hashtags []*models.Hashtag
 	if err := r.db.SelectContext(ctx, &hashtags, query, limit); err != nil {
@@ -153,12 +155,12 @@ func (r *HashtagRepository) Search(ctx context.Context, prefix string, limit int
 
 	prefix = models.NormalizeHashtag(prefix)
 
-	query := `
-		SELECT * FROM hashtags 
+	query := fmt.Sprintf(`
+		SELECT %s FROM hashtags 
 		WHERE name LIKE $1
 		ORDER BY use_count DESC
 		LIMIT $2
-	`
+	`, hashtagSelectColumns)
 
 	var hashtags []*models.Hashtag
 	if err := r.db.SelectContext(ctx, &hashtags, query, prefix+"%", limit); err != nil {
@@ -210,12 +212,14 @@ func (r *VideoHashtagRepository) DeleteByVideoID(ctx context.Context, videoID uu
 
 // GetHashtagsByVideoID retrieves all hashtags for a video
 func (r *VideoHashtagRepository) GetHashtagsByVideoID(ctx context.Context, videoID uuid.UUID) ([]*models.Hashtag, error) {
-	query := `
-		SELECT h.* FROM hashtags h
+	// Use explicit columns to exclude description/category/etc not in model
+	columns := "h.id, h.name, h.use_count, h.created_at, h.updated_at"
+	query := fmt.Sprintf(`
+		SELECT %s FROM hashtags h
 		JOIN video_hashtags vh ON h.id = vh.hashtag_id
 		WHERE vh.video_id = $1
 		ORDER BY h.name
-	`
+	`, columns)
 
 	var hashtags []*models.Hashtag
 	if err := r.db.SelectContext(ctx, &hashtags, query, videoID); err != nil {
@@ -432,4 +436,3 @@ func (r *VideoMentionRepository) SetVideoMentions(ctx context.Context, videoID u
 
 	return nil
 }
-

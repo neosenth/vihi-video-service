@@ -24,6 +24,8 @@ func NewSoundRepository(db *sqlx.DB) *SoundRepository {
 	return &SoundRepository{db: db}
 }
 
+const soundSelectColumns = "id, title, artist, original_video_id, s3_bucket, s3_key, duration_ms, use_count, is_original, cover_url, created_at, updated_at"
+
 // Create inserts a new sound into the database
 func (r *SoundRepository) Create(ctx context.Context, sound *models.Sound) error {
 	query := `
@@ -55,7 +57,7 @@ func (r *SoundRepository) Create(ctx context.Context, sound *models.Sound) error
 
 // GetByID retrieves a sound by its ID
 func (r *SoundRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.Sound, error) {
-	query := `SELECT * FROM sounds WHERE id = $1`
+	query := fmt.Sprintf(`SELECT %s FROM sounds WHERE id = $1`, soundSelectColumns)
 
 	var sound models.Sound
 	if err := r.db.GetContext(ctx, &sound, query, id); err != nil {
@@ -70,7 +72,7 @@ func (r *SoundRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.So
 
 // GetByOriginalVideoID retrieves a sound by its original video ID
 func (r *SoundRepository) GetByOriginalVideoID(ctx context.Context, videoID uuid.UUID) (*models.Sound, error) {
-	query := `SELECT * FROM sounds WHERE original_video_id = $1 LIMIT 1`
+	query := fmt.Sprintf(`SELECT %s FROM sounds WHERE original_video_id = $1 LIMIT 1`, soundSelectColumns)
 
 	var sound models.Sound
 	if err := r.db.GetContext(ctx, &sound, query, videoID); err != nil {
@@ -126,12 +128,12 @@ func (r *SoundRepository) GetTrending(ctx context.Context, limit int) ([]*models
 		limit = 20
 	}
 
-	query := `
-		SELECT * FROM sounds 
+	query := fmt.Sprintf(`
+		SELECT %s FROM sounds 
 		WHERE use_count > 0
 		ORDER BY use_count DESC
 		LIMIT $1
-	`
+	`, soundSelectColumns)
 
 	var sounds []*models.Sound
 	if err := r.db.SelectContext(ctx, &sounds, query, limit); err != nil {
@@ -157,12 +159,12 @@ func (r *SoundRepository) Search(ctx context.Context, query string, limit, offse
 	}
 
 	// Get sounds
-	sql := `
-		SELECT * FROM sounds 
+	sql := fmt.Sprintf(`
+		SELECT %s FROM sounds 
 		WHERE to_tsvector('english', title) @@ to_tsquery('english', $1)
 		ORDER BY use_count DESC
 		LIMIT $2 OFFSET $3
-	`
+	`, soundSelectColumns)
 
 	var sounds []*models.Sound
 	if err := r.db.SelectContext(ctx, &sounds, sql, searchQuery, limit, offset); err != nil {
@@ -192,7 +194,7 @@ func (r *SoundRepository) ListByIDs(ctx context.Context, ids []uuid.UUID) ([]*mo
 		return nil, nil
 	}
 
-	query, args, err := sqlx.In(`SELECT * FROM sounds WHERE id IN (?)`, ids)
+	query, args, err := sqlx.In(fmt.Sprintf(`SELECT %s FROM sounds WHERE id IN (?)`, soundSelectColumns), ids)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build query: %w", err)
 	}
@@ -206,4 +208,3 @@ func (r *SoundRepository) ListByIDs(ctx context.Context, ids []uuid.UUID) ([]*mo
 
 	return sounds, nil
 }
-

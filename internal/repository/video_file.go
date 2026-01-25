@@ -23,6 +23,8 @@ func NewVideoFileRepository(db *sqlx.DB) *VideoFileRepository {
 	return &VideoFileRepository{db: db}
 }
 
+const videoFileSelectColumns = "id, video_id, file_type, quality, s3_bucket, s3_key, original_filename, file_size, mime_type, width, height, bitrate, processing_status, created_at, updated_at"
+
 // Create inserts a new video file into the database
 func (r *VideoFileRepository) Create(ctx context.Context, file *models.VideoFile) error {
 	query := `
@@ -56,7 +58,7 @@ func (r *VideoFileRepository) Create(ctx context.Context, file *models.VideoFile
 
 // GetByID retrieves a video file by its ID
 func (r *VideoFileRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.VideoFile, error) {
-	query := `SELECT * FROM video_files WHERE id = $1`
+	query := fmt.Sprintf(`SELECT %s FROM video_files WHERE id = $1`, videoFileSelectColumns)
 
 	var file models.VideoFile
 	if err := r.db.GetContext(ctx, &file, query, id); err != nil {
@@ -71,7 +73,7 @@ func (r *VideoFileRepository) GetByID(ctx context.Context, id uuid.UUID) (*model
 
 // GetByVideoID retrieves all files for a video
 func (r *VideoFileRepository) GetByVideoID(ctx context.Context, videoID uuid.UUID) ([]*models.VideoFile, error) {
-	query := `SELECT * FROM video_files WHERE video_id = $1 ORDER BY created_at`
+	query := fmt.Sprintf(`SELECT %s FROM video_files WHERE video_id = $1 ORDER BY created_at`, videoFileSelectColumns)
 
 	var files []*models.VideoFile
 	if err := r.db.SelectContext(ctx, &files, query, videoID); err != nil {
@@ -87,7 +89,7 @@ func (r *VideoFileRepository) GetByVideoIDs(ctx context.Context, videoIDs []uuid
 		return make(map[uuid.UUID][]*models.VideoFile), nil
 	}
 
-	query := `SELECT * FROM video_files WHERE video_id = ANY($1) ORDER BY video_id, created_at`
+	query := fmt.Sprintf(`SELECT %s FROM video_files WHERE video_id = ANY($1) ORDER BY video_id, created_at`, videoFileSelectColumns)
 
 	var files []*models.VideoFile
 	if err := r.db.SelectContext(ctx, &files, query, videoIDs); err != nil {
@@ -105,7 +107,7 @@ func (r *VideoFileRepository) GetByVideoIDs(ctx context.Context, videoIDs []uuid
 
 // GetByVideoIDAndType retrieves files of a specific type for a video
 func (r *VideoFileRepository) GetByVideoIDAndType(ctx context.Context, videoID uuid.UUID, fileType string) ([]*models.VideoFile, error) {
-	query := `SELECT * FROM video_files WHERE video_id = $1 AND file_type = $2 ORDER BY created_at`
+	query := fmt.Sprintf(`SELECT %s FROM video_files WHERE video_id = $1 AND file_type = $2 ORDER BY created_at`, videoFileSelectColumns)
 
 	var files []*models.VideoFile
 	if err := r.db.SelectContext(ctx, &files, query, videoID, fileType); err != nil {
@@ -117,7 +119,7 @@ func (r *VideoFileRepository) GetByVideoIDAndType(ctx context.Context, videoID u
 
 // GetSourceFile retrieves the source file for a video
 func (r *VideoFileRepository) GetSourceFile(ctx context.Context, videoID uuid.UUID) (*models.VideoFile, error) {
-	query := `SELECT * FROM video_files WHERE video_id = $1 AND file_type = $2 LIMIT 1`
+	query := fmt.Sprintf(`SELECT %s FROM video_files WHERE video_id = $1 AND file_type = $2 LIMIT 1`, videoFileSelectColumns)
 
 	var file models.VideoFile
 	if err := r.db.GetContext(ctx, &file, query, videoID, models.FileTypeSource); err != nil {
@@ -132,7 +134,7 @@ func (r *VideoFileRepository) GetSourceFile(ctx context.Context, videoID uuid.UU
 
 // GetThumbnail retrieves the thumbnail for a video
 func (r *VideoFileRepository) GetThumbnail(ctx context.Context, videoID uuid.UUID) (*models.VideoFile, error) {
-	query := `SELECT * FROM video_files WHERE video_id = $1 AND file_type = $2 LIMIT 1`
+	query := fmt.Sprintf(`SELECT %s FROM video_files WHERE video_id = $1 AND file_type = $2 LIMIT 1`, videoFileSelectColumns)
 
 	var file models.VideoFile
 	if err := r.db.GetContext(ctx, &file, query, videoID, models.FileTypeThumbnail); err != nil {
@@ -147,11 +149,11 @@ func (r *VideoFileRepository) GetThumbnail(ctx context.Context, videoID uuid.UUI
 
 // GetReadyFiles retrieves all ready files for a video
 func (r *VideoFileRepository) GetReadyFiles(ctx context.Context, videoID uuid.UUID) ([]*models.VideoFile, error) {
-	query := `
-		SELECT * FROM video_files 
+	query := fmt.Sprintf(`
+		SELECT %s FROM video_files 
 		WHERE video_id = $1 AND processing_status = $2 
 		ORDER BY created_at
-	`
+	`, videoFileSelectColumns)
 
 	var files []*models.VideoFile
 	if err := r.db.SelectContext(ctx, &files, query, videoID, models.ProcessingStatusCompleted); err != nil {
@@ -224,6 +226,8 @@ func NewUploadSessionRepository(db *sqlx.DB) *UploadSessionRepository {
 	return &UploadSessionRepository{db: db}
 }
 
+const uploadSessionSelectColumns = "id, video_id, upload_id, s3_bucket, s3_key, file_size, content_type, total_parts, completed_parts, status, expires_at, created_at, updated_at"
+
 // Create inserts a new upload session
 func (r *UploadSessionRepository) Create(ctx context.Context, session *models.UploadSession) error {
 	query := `
@@ -257,7 +261,7 @@ func (r *UploadSessionRepository) Create(ctx context.Context, session *models.Up
 
 // GetByVideoID retrieves the active upload session for a video
 func (r *UploadSessionRepository) GetByVideoID(ctx context.Context, videoID uuid.UUID) (*models.UploadSession, error) {
-	query := `SELECT * FROM upload_sessions WHERE video_id = $1 AND status = $2 ORDER BY created_at DESC LIMIT 1`
+	query := fmt.Sprintf(`SELECT %s FROM upload_sessions WHERE video_id = $1 AND status = $2 ORDER BY created_at DESC LIMIT 1`, uploadSessionSelectColumns)
 
 	var session models.UploadSession
 	if err := r.db.GetContext(ctx, &session, query, videoID, models.UploadSessionStatusPending); err != nil {
@@ -294,4 +298,3 @@ func (r *UploadSessionRepository) CleanupExpired(ctx context.Context) (int64, er
 	count, _ := result.RowsAffected()
 	return count, nil
 }
-
