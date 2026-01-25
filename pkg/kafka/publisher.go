@@ -164,9 +164,42 @@ func (p *Publisher) PublishVideoDeleted(ctx context.Context, event VideoDeletedE
 
 // publishToProcessing publishes a message to the processing topic
 func (p *Publisher) publishToProcessing(ctx context.Context, key string, event interface{}) error {
-	value, err := json.Marshal(event)
+	// Wrap in CloudEvents Envelope
+	// We need to inspect the event to set the correct Type, but for now we'll use a generic mapping or rely on the Type field inside the event if possible.
+	// However, the event is passed as interface{}.
+	// Let's assert specific types to get metadata if needed, or better yet, pass the Type as an argument.
+	// Ah, the caller sets EventType on the struct.
+
+	// Marshaling the event first to be put into Data
+	dataBytes, err := json.Marshal(event)
 	if err != nil {
-		return fmt.Errorf("failed to marshal event: %w", err)
+		return fmt.Errorf("failed to marshal event data: %w", err)
+	}
+
+	// Determine EventType from the event
+	var eventType string
+	if e, ok := event.(VideoUploadCompletedEvent); ok {
+		eventType = e.EventType
+	} else if e, ok := event.(VideoDeletedEvent); ok {
+		eventType = e.EventType
+	} else if e, ok := event.(ThumbnailUploadedEvent); ok {
+		eventType = e.EventType
+	} else {
+		eventType = "vihi.video.unknown"
+	}
+
+	ce := CloudEventEnvelope{
+		SpecVersion: "1.0",
+		Type:        eventType,
+		Source:      "/services/video-service",
+		ID:          uuid.New().String(),
+		Time:        time.Now(),
+		Data:        json.RawMessage(dataBytes),
+	}
+
+	value, err := json.Marshal(ce)
+	if err != nil {
+		return fmt.Errorf("failed to marshal CloudEvent: %w", err)
 	}
 
 	msg := kafka.Message{
@@ -181,11 +214,42 @@ func (p *Publisher) publishToProcessing(ctx context.Context, key string, event i
 	return nil
 }
 
+// CloudEventEnvelope represents the CloudEvents v1.0 structure
+type CloudEventEnvelope struct {
+	SpecVersion string          `json:"specversion"`
+	Type        string          `json:"type"`
+	Source      string          `json:"source"`
+	ID          string          `json:"id"`
+	Time        time.Time       `json:"time"`
+	Data        json.RawMessage `json:"data"`
+}
+
 // publishToStatus publishes a message to the status topic
 func (p *Publisher) publishToStatus(ctx context.Context, key string, event interface{}) error {
-	value, err := json.Marshal(event)
+	dataBytes, err := json.Marshal(event)
 	if err != nil {
-		return fmt.Errorf("failed to marshal event: %w", err)
+		return fmt.Errorf("failed to marshal event data: %w", err)
+	}
+
+	var eventType string
+	if e, ok := event.(VideoProcessingStatusEvent); ok {
+		eventType = e.EventType
+	} else {
+		eventType = "vihi.video.processing.status"
+	}
+
+	ce := CloudEventEnvelope{
+		SpecVersion: "1.0",
+		Type:        eventType,
+		Source:      "/services/video-service",
+		ID:          uuid.New().String(),
+		Time:        time.Now(),
+		Data:        json.RawMessage(dataBytes),
+	}
+
+	value, err := json.Marshal(ce)
+	if err != nil {
+		return fmt.Errorf("failed to marshal CloudEvent: %w", err)
 	}
 
 	msg := kafka.Message{
