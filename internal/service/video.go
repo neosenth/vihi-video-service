@@ -109,8 +109,8 @@ func NewVideoService(
 	}
 }
 
-// InitiateUploadInput holds input for initiating an upload
-type InitiateUploadInput struct {
+// InitiateVideoUploadInput holds input for initiating an upload
+type InitiateVideoUploadInput struct {
 	UserID       uuid.UUID
 	Filename     string
 	FileSize     int64
@@ -124,8 +124,8 @@ type InitiateUploadInput struct {
 	SoundStartMs *int32
 }
 
-// InitiateUploadOutput holds output from initiating an upload
-type InitiateUploadOutput struct {
+// InitiateVideoUploadOutput holds output from initiating an upload
+type InitiateVideoUploadOutput struct {
 	VideoID     uuid.UUID
 	UploadURL   string
 	UploadID    string
@@ -143,8 +143,8 @@ type UploadPart struct {
 	EndByte    int64
 }
 
-// InitiateUpload starts a new video upload and returns presigned URLs
-func (s *VideoService) InitiateUpload(ctx context.Context, input InitiateUploadInput) (*InitiateUploadOutput, error) {
+// InitiateVideoUpload starts a new video upload and returns presigned URLs
+func (s *VideoService) InitiateVideoUpload(ctx context.Context, input InitiateVideoUploadInput) (*InitiateVideoUploadOutput, error) {
 	// Validate all input parameters
 	if err := ValidateUploadInput(
 		input.Filename,
@@ -253,7 +253,7 @@ func (s *VideoService) InitiateUpload(ctx context.Context, input InitiateUploadI
 		}
 	}
 
-	return &InitiateUploadOutput{
+	return &InitiateVideoUploadOutput{
 		VideoID:     video.ID,
 		UploadURL:   uploadResult.UploadURL,
 		UploadID:    uploadResult.UploadID,
@@ -264,8 +264,8 @@ func (s *VideoService) InitiateUpload(ctx context.Context, input InitiateUploadI
 	}, nil
 }
 
-// ConfirmUploadInput holds input for confirming an upload
-type ConfirmUploadInput struct {
+// ConfirmVideoUploadInput holds input for confirming an upload
+type ConfirmVideoUploadInput struct {
 	VideoID uuid.UUID
 	UserID  uuid.UUID
 	ETag    string
@@ -278,14 +278,14 @@ type CompletedPart struct {
 	ETag       string
 }
 
-// ConfirmUploadOutput holds output from confirming an upload
-type ConfirmUploadOutput struct {
+// ConfirmVideoUploadOutput holds output from confirming an upload
+type ConfirmVideoUploadOutput struct {
 	Video           *models.Video
 	ProcessingJobID string
 }
 
-// ConfirmUpload confirms that the video was uploaded and starts processing
-func (s *VideoService) ConfirmUpload(ctx context.Context, input ConfirmUploadInput) (*ConfirmUploadOutput, error) {
+// ConfirmVideoUpload confirms that the video was uploaded and starts processing
+func (s *VideoService) ConfirmVideoUpload(ctx context.Context, input ConfirmVideoUploadInput) (*ConfirmVideoUploadOutput, error) {
 	// Get video
 	video, err := s.videoRepo.GetByID(ctx, input.VideoID)
 	if err != nil {
@@ -407,7 +407,7 @@ func (s *VideoService) ConfirmUpload(ctx context.Context, input ConfirmUploadInp
 			"topic", "video-processing")
 	}
 
-	return &ConfirmUploadOutput{
+	return &ConfirmVideoUploadOutput{
 		Video:           video,
 		ProcessingJobID: processingJobID,
 	}, nil
@@ -478,7 +478,7 @@ type UploadVideoDirectInput struct {
 }
 
 // UploadVideoDirect handles server-side video upload (fallback method)
-func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoDirectInput) (*ConfirmUploadOutput, error) {
+func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoDirectInput) (*ConfirmVideoUploadOutput, error) {
 	// Validate all input parameters
 	if err := ValidateUploadInput(
 		input.Filename,
@@ -607,7 +607,7 @@ func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoD
 			"topic", "video-processing")
 	}
 
-	return &ConfirmUploadOutput{
+	return &ConfirmVideoUploadOutput{
 		Video:           video,
 		ProcessingJobID: processingJobID,
 	}, nil
@@ -1446,6 +1446,16 @@ func (s *VideoService) loadVideoRelations(ctx context.Context, video *models.Vid
 		}
 	}
 
+	// Load stats from VideoStats table (latest counts)
+	stats, err := s.videoRepo.GetStats(ctx, video.ID)
+	if err == nil && stats != nil {
+		video.ViewCount = stats.ViewCount
+		video.LikeCount = stats.LikeCount
+		video.CommentCount = stats.CommentCount
+		video.ShareCount = stats.ShareCount
+		video.SaveCount = stats.SaveCount
+	}
+
 	return nil
 }
 
@@ -1478,6 +1488,13 @@ func (s *VideoService) loadMultipleVideoRelations(ctx context.Context, videos []
 	mentionsMap, err := s.videoMentionRepo.GetMentionedUserIDsByVideoIDs(ctx, videoIDs)
 	if err != nil {
 		return fmt.Errorf("failed to batch load mentions: %w", err)
+	}
+
+	// Batch load stats from VideoStats table
+	statsMap, err := s.videoRepo.GetStatsByVideoIDs(ctx, videoIDs)
+	if err != nil {
+		slog.Warn("Failed to batch load video stats", "error", err)
+		// Don't fail the whole request
 	}
 
 	// Collect unique sound IDs
@@ -1566,6 +1583,15 @@ func (s *VideoService) loadMultipleVideoRelations(ctx context.Context, videos []
 		// Assign creator
 		if creator, ok := creatorsMap[video.UserID]; ok {
 			video.Creator = creator
+		}
+
+		// Assign stats
+		if stats, ok := statsMap[video.ID]; ok {
+			video.ViewCount = stats.ViewCount
+			video.LikeCount = stats.LikeCount
+			video.CommentCount = stats.CommentCount
+			video.ShareCount = stats.ShareCount
+			video.SaveCount = stats.SaveCount
 		}
 	}
 

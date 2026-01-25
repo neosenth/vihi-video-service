@@ -39,12 +39,16 @@ type Video struct {
 	PlaceName   *string  `db:"place_name"`
 	PlaceID     *string  `db:"place_id"`
 
-	// Stats (eventually consistent)
+	// Stats (eventually consistent, moved to VideoStats table)
 	ViewCount    int64 `db:"view_count"`
 	LikeCount    int64 `db:"like_count"`
 	CommentCount int64 `db:"comment_count"`
 	ShareCount   int64 `db:"share_count"`
 	SaveCount    int64 `db:"save_count"`
+
+	// Flexible metadata (JSONB)
+	Metadata    JSONB   `db:"metadata"`
+	ContentHash *string `db:"content_hash"`
 
 	// Timestamps
 	PublishedAt *time.Time `db:"published_at"`
@@ -134,3 +138,17 @@ type UserSummary struct {
 	Username  string
 	AvatarURL string
 }
+
+// VideoStats represents statistics for a video
+type VideoStats struct {
+	VideoID      uuid.UUID `db:"video_id"`
+	ViewCount    int64     `db:"view_count"`
+	LikeCount    int64     `db:"like_count"`
+	CommentCount int64     `db:"comment_count"`
+	ShareCount   int64     `db:"share_count"`
+	SaveCount    int64     `db:"save_count"`
+	UpdatedAt    time.Time `db:"updated_at"`
+}
+
+// JSONB is a map[string]interface{} representing a JSON object in PostgreSQL
+type JSONB map[string]interface{}

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"connectrpc.com/connect"
@@ -61,18 +62,18 @@ func optionalUserIDFromContext(ctx context.Context) *uuid.UUID {
 	return &userID
 }
 
-// InitiateUpload initiates a video upload and returns presigned URLs
-func (h *VideoServiceHandler) InitiateUpload(
+// InitiateVideoUpload initiates a video upload and returns presigned URLs
+func (h *VideoServiceHandler) InitiateVideoUpload(
 	ctx context.Context,
-	req *connect.Request[videov1.InitiateUploadRequest],
-) (*connect.Response[videov1.InitiateUploadResponse], error) {
+	req *connect.Request[videov1.InitiateVideoUploadRequest],
+) (*connect.Response[videov1.InitiateVideoUploadResponse], error) {
 	userID, err := getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, errutil.ToConnectError(err)
 	}
 
 	// Build input
-	input := service.InitiateUploadInput{
+	input := service.InitiateVideoUploadInput{
 		UserID:      userID,
 		Filename:    req.Msg.GetFilename(),
 		FileSize:    req.Msg.GetFileSize(),
@@ -105,13 +106,13 @@ func (h *VideoServiceHandler) InitiateUpload(
 		input.SoundStartMs = req.Msg.SoundStartMs
 	}
 
-	output, err := h.videoService.InitiateUpload(ctx, input)
+	output, err := h.videoService.InitiateVideoUpload(ctx, input)
 	if err != nil {
 		return nil, errutil.ToConnectError(err)
 	}
 
 	// Build response
-	resp := &videov1.InitiateUploadResponse{
+	resp := &videov1.InitiateVideoUploadResponse{
 		VideoId:     output.VideoID.String(),
 		UploadUrl:   output.UploadURL,
 		UploadId:    output.UploadID,
@@ -135,11 +136,11 @@ func (h *VideoServiceHandler) InitiateUpload(
 	return connect.NewResponse(resp), nil
 }
 
-// ConfirmUpload confirms that a video was uploaded
-func (h *VideoServiceHandler) ConfirmUpload(
+// ConfirmVideoUpload confirms that a video was uploaded
+func (h *VideoServiceHandler) ConfirmVideoUpload(
 	ctx context.Context,
-	req *connect.Request[videov1.ConfirmUploadRequest],
-) (*connect.Response[videov1.ConfirmUploadResponse], error) {
+	req *connect.Request[videov1.ConfirmVideoUploadRequest],
+) (*connect.Response[videov1.ConfirmVideoUploadResponse], error) {
 	userID, err := getUserIDFromContext(ctx)
 	if err != nil {
 		return nil, errutil.ToConnectError(err)
@@ -159,19 +160,19 @@ func (h *VideoServiceHandler) ConfirmUpload(
 		}
 	}
 
-	input := service.ConfirmUploadInput{
+	input := service.ConfirmVideoUploadInput{
 		VideoID: videoID,
 		UserID:  userID,
 		ETag:    req.Msg.GetEtag(),
 		Parts:   parts,
 	}
 
-	output, err := h.videoService.ConfirmUpload(ctx, input)
+	output, err := h.videoService.ConfirmVideoUpload(ctx, input)
 	if err != nil {
 		return nil, errutil.ToConnectError(err)
 	}
 
-	resp := &videov1.ConfirmUploadResponse{
+	resp := &videov1.ConfirmVideoUploadResponse{
 		Video:           videoToProto(output.Video),
 		ProcessingJobId: output.ProcessingJobID,
 	}
@@ -833,7 +834,7 @@ func (h *VideoServiceHandler) UpdateVideoStatus(
 ) (*connect.Response[videov1.UpdateVideoStatusResponse], error) {
 	// TODO: Add service-to-service authentication check
 	// For now, we trust that this is only called by media-service
-	
+
 	videoID, err := uuid.Parse(req.Msg.GetVideoId())
 	if err != nil {
 		return nil, errutil.NewInvalidArgumentError("invalid video_id")
@@ -870,7 +871,7 @@ func (h *VideoServiceHandler) AddVideoFile(
 	req *connect.Request[videov1.AddVideoFileRequest],
 ) (*connect.Response[videov1.AddVideoFileResponse], error) {
 	// TODO: Add service-to-service authentication check
-	
+
 	videoID, err := uuid.Parse(req.Msg.GetVideoId())
 	if err != nil {
 		return nil, errutil.NewInvalidArgumentError("invalid video_id")
@@ -917,7 +918,7 @@ func (h *VideoServiceHandler) BatchAddVideoFiles(
 	req *connect.Request[videov1.BatchAddVideoFilesRequest],
 ) (*connect.Response[videov1.BatchAddVideoFilesResponse], error) {
 	// TODO: Add service-to-service authentication check
-	
+
 	videoID, err := uuid.Parse(req.Msg.GetVideoId())
 	if err != nil {
 		return nil, errutil.NewInvalidArgumentError("invalid video_id")
@@ -987,6 +988,13 @@ func videoToProto(v *models.Video) *videov1.Video {
 		UpdatedAt:    v.UpdatedAt.Unix(),
 		Hashtags:     v.Hashtags,
 		Mentions:     v.Mentions,
+	}
+
+	// Add metadata_json if metadata is present
+	if len(v.Metadata) > 0 {
+		if jsonData, err := json.Marshal(v.Metadata); err == nil {
+			proto.MetadataJson = string(jsonData)
+		}
 	}
 
 	if v.Description != nil {

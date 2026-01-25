@@ -24,7 +24,7 @@ func NewVideoRepository(db *sqlx.DB) *VideoRepository {
 	return &VideoRepository{db: db}
 }
 
-const videoSelectColumns = "id, user_id, description, status, visibility, duration_ms, sound_id, sound_start_ms, location_lat, location_lng, place_name, place_id, view_count, like_count, comment_count, share_count, save_count, published_at, created_at, updated_at, deleted_at"
+const videoSelectColumns = "id, user_id, description, status, visibility, duration_ms, sound_id, sound_start_ms, location_lat, location_lng, place_name, place_id, view_count, like_count, comment_count, share_count, save_count, metadata, content_hash, published_at, created_at, updated_at, deleted_at"
 
 // Create inserts a new video into the database
 func (r *VideoRepository) Create(ctx context.Context, video *models.Video) error {
@@ -32,9 +32,9 @@ func (r *VideoRepository) Create(ctx context.Context, video *models.Video) error
 		INSERT INTO videos (
 			id, user_id, description, status, visibility, duration_ms,
 			sound_id, sound_start_ms, location_lat, location_lng, place_name, place_id,
-			created_at, updated_at
+			metadata, content_hash, created_at, updated_at
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16
 		)
 	`
 
@@ -48,7 +48,7 @@ func (r *VideoRepository) Create(ctx context.Context, video *models.Video) error
 	_, err := r.db.ExecContext(ctx, query,
 		video.ID, video.UserID, video.Description, video.Status, video.Visibility, video.DurationMs,
 		video.SoundID, video.SoundStartMs, video.LocationLat, video.LocationLng, video.PlaceName, video.PlaceID,
-		video.CreatedAt, video.UpdatedAt,
+		video.Metadata, video.ContentHash, video.CreatedAt, video.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create video: %w", err)
@@ -91,8 +91,10 @@ func (r *VideoRepository) Update(ctx context.Context, video *models.Video) error
 			comment_count = $14,
 			share_count = $15,
 			save_count = $16,
-			published_at = $17,
-			updated_at = $18
+			metadata = $17,
+			content_hash = $18,
+			published_at = $19,
+			updated_at = $20
 		WHERE id = $1
 	`
 
@@ -102,7 +104,7 @@ func (r *VideoRepository) Update(ctx context.Context, video *models.Video) error
 		video.ID, video.Description, video.Status, video.Visibility, video.DurationMs,
 		video.SoundID, video.SoundStartMs, video.LocationLat, video.LocationLng, video.PlaceName, video.PlaceID,
 		video.ViewCount, video.LikeCount, video.CommentCount, video.ShareCount, video.SaveCount,
-		video.PublishedAt, video.UpdatedAt,
+		video.Metadata, video.ContentHash, video.PublishedAt, video.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to update video: %w", err)
@@ -353,35 +355,95 @@ func (r *VideoRepository) ListByLocation(ctx context.Context, lat, lng, radiusKm
 	return videos, total, nil
 }
 
-// IncrementViewCount increments the view count for a video
+// IncrementViewCount increments the view count for a video in the normalized stats table
 func (r *VideoRepository) IncrementViewCount(ctx context.Context, id uuid.UUID) (int64, error) {
 	query := `
-		UPDATE videos SET view_count = view_count + 1, updated_at = $2
-		WHERE id = $1
+		UPDATE video_stats SET view_count = view_count + 1, updated_at = $2
+		WHERE video_id = $1
 		RETURNING view_count
 	`
 
 	var newCount int64
 	if err := r.db.GetContext(ctx, &newCount, query, id, time.Now()); err != nil {
-		return 0, fmt.Errorf("failed to increment view count: %w", err)
+		return 0, fmt.Errorf("failed to increment view count in stats table: %w", err)
 	}
+
+	// Optionally sync back to videos table for read performance (eventual consistency)
+	go func() {
+		syncCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = r.db.ExecContext(syncCtx, "UPDATE videos SET view_count = $2 WHERE id = $1", id, newCount)
+	}()
 
 	return newCount, nil
 }
 
-// UpdateStats updates video stats (usually called from cache flush)
+// UpdateStats updates video stats in the normalized table
 func (r *VideoRepository) UpdateStats(ctx context.Context, id uuid.UUID, viewCount, likeCount, commentCount, shareCount, saveCount int64) error {
 	query := `
-		UPDATE videos SET 
+		INSERT INTO video_stats (video_id, view_count, like_count, comment_count, share_count, save_count, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (video_id) DO UPDATE SET
 			view_count = $2,
 			like_count = $3,
 			comment_count = $4,
 			share_count = $5,
 			save_count = $6,
 			updated_at = $7
-		WHERE id = $1
 	`
 
 	_, err := r.db.ExecContext(ctx, query, id, viewCount, likeCount, commentCount, shareCount, saveCount, time.Now())
+
+	// Sync back to main table
+	if err == nil {
+		go func() {
+			syncCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_, _ = r.db.ExecContext(syncCtx, `
+				UPDATE videos SET 
+					view_count = $2, like_count = $3, comment_count = $4, 
+					share_count = $5, save_count = $6 
+				WHERE id = $1`,
+				id, viewCount, likeCount, commentCount, shareCount, saveCount)
+		}()
+	}
+
 	return err
+}
+
+// GetStats retrieves statistics for a video
+func (r *VideoRepository) GetStats(ctx context.Context, videoID uuid.UUID) (*models.VideoStats, error) {
+	query := `SELECT video_id, view_count, like_count, comment_count, share_count, save_count, updated_at FROM video_stats WHERE video_id = $1`
+	var stats models.VideoStats
+	if err := r.db.GetContext(ctx, &stats, query, videoID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &stats, nil
+}
+
+// GetStatsByVideoIDs retrieves statistics for multiple videos in batch
+func (r *VideoRepository) GetStatsByVideoIDs(ctx context.Context, videoIDs []uuid.UUID) (map[uuid.UUID]*models.VideoStats, error) {
+	if len(videoIDs) == 0 {
+		return make(map[uuid.UUID]*models.VideoStats), nil
+	}
+
+	query, args, err := sqlx.In(`SELECT video_id, view_count, like_count, comment_count, share_count, save_count, updated_at FROM video_stats WHERE video_id IN (?)`, videoIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to build IN query for stats: %w", err)
+	}
+	query = r.db.Rebind(query)
+
+	var statsList []*models.VideoStats
+	if err := r.db.SelectContext(ctx, &statsList, query, args...); err != nil {
+		return nil, fmt.Errorf("failed to batch get stats: %w", err)
+	}
+
+	result := make(map[uuid.UUID]*models.VideoStats)
+	for _, s := range statsList {
+		result[s.VideoID] = s
+	}
+	return result, nil
 }
