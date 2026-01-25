@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"vihi-video-service/internal/models"
 	"vihi-video-service/pkg/errutil"
 )
 
@@ -180,10 +181,10 @@ func ValidateHashtag(tag string) error {
 // ValidateVisibility validates visibility value
 func ValidateVisibility(visibility string) error {
 	validVisibilities := map[string]bool{
-		"VIDEO_VISIBILITY_PUBLIC":   true,
-		"VIDEO_VISIBILITY_PRIVATE":  true,
-		"VIDEO_VISIBILITY_FRIENDS":  true,
-		"VIDEO_VISIBILITY_UNLISTED": true,
+		models.VideoVisibilityPublic:  true,
+		models.VideoVisibilityPrivate: true,
+		// models.VideoVisibilityFriends:  true, // Not yet implemented in models
+		// models.VideoVisibilityUnlisted: true, // Not yet implemented in models
 	}
 
 	if !validVisibilities[visibility] {
