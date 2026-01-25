@@ -1741,6 +1741,14 @@ func (s *VideoService) UpdateVideoStatus(ctx context.Context, input UpdateVideoS
 			"error", *input.ErrorMessage)
 	}
 
+	// Invalidate cache
+	cacheKey := fmt.Sprintf("%s:video:%s", s.config.RedisKeyPrefix, input.VideoID.String())
+	if err := s.redis.Del(ctx, cacheKey).Err(); err != nil {
+		slog.Warn("Failed to invalidate video cache",
+			"video_id", input.VideoID,
+			"error", err)
+	}
+
 	return nil
 }
 
