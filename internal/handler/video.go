@@ -759,9 +759,20 @@ func (h *VideoServiceHandler) GetPlaybackURLs(
 	resp := &videov1.GetPlaybackURLsResponse{
 		VideoId:      urls.VideoID.String(),
 		Qualities:    qualities,
-		HlsUrl:       urls.HLSURL,
-		ThumbnailUrl: urls.ThumbnailURL,
-		PreviewUrl:   urls.PreviewURL,
+		HlsUrl:       urls.HlsUrl,
+		ThumbnailUrl: urls.ThumbnailUrl,
+		PreviewUrl:   urls.PreviewUrl,
+	}
+
+	// Set cookie for HLS playback if token is present
+	if urls.Token != "" {
+		res := connect.NewResponse(resp)
+		// Set a secure cookie for the media domain
+		// Note: For this cookie to be useful to the player, the API response must be CORS allowed
+		// and the client must handle credentials.
+		cookie := fmt.Sprintf("vihi_media_token=%s; Path=/; Max-Age=21600; Secure; SameSite=None", urls.Token)
+		res.Header().Set("Set-Cookie", cookie)
+		return res, nil
 	}
 
 	return connect.NewResponse(resp), nil

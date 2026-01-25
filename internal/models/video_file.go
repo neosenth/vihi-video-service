@@ -14,6 +14,7 @@ const (
 	FileTypeHLS         = "hls"
 	FileTypeThumbnail   = "thumbnail"
 	FileTypePreview     = "preview"
+	FileTypeVTT         = "vtt" // WebVTT for seek preview
 )
 
 // Processing status

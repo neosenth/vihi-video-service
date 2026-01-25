@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -48,6 +49,8 @@ type Config struct {
 	MaxPageSize       int           // Maximum pagination page size
 	TrendingSoundsMin int64         // Minimum use count to be considered trending
 	RedisKeyPrefix    string        // Prefix for Redis keys
+	MediaAuthSecret   string        // Secret for signing media tokens
+	MediaCDNDomain    string        // Domain for media CDN
 }
 
 // DefaultConfig returns default configuration
@@ -817,6 +820,21 @@ func (s *VideoService) UploadThumbnailDirect(ctx context.Context, input UploadTh
 
 // GetVideoByID retrieves a video by ID
 func (s *VideoService) GetVideoByID(ctx context.Context, id uuid.UUID, requestingUserID *uuid.UUID) (*models.Video, error) {
+	// Try cache first
+	cacheKey := fmt.Sprintf("%s:video:%s", s.config.RedisKeyPrefix, id)
+	cached, err := s.redis.Get(ctx, cacheKey).Result()
+	if err == nil {
+		var video models.Video
+		if err := json.Unmarshal([]byte(cached), &video); err == nil {
+			// Check access for cached video
+			if !video.CanBeViewedBy(requestingUserID) {
+				return nil, errutil.ErrVideoAccessDenied
+			}
+			return &video, nil
+		}
+		slog.Warn("Failed to unmarshal cached video", "error", err)
+	}
+
 	video, err := s.videoRepo.GetByID(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get video: %w", err)
@@ -833,6 +851,13 @@ func (s *VideoService) GetVideoByID(ctx context.Context, id uuid.UUID, requestin
 	// Load related data
 	if err := s.loadVideoRelations(ctx, video); err != nil {
 		return nil, fmt.Errorf("failed to load video relations: %w", err)
+	}
+
+	// Cache the result
+	if encoded, err := json.Marshal(video); err == nil {
+		if err := s.redis.Set(ctx, cacheKey, encoded, 10*time.Minute).Err(); err != nil {
+			slog.Warn("Failed to cache video", "error", err)
+		}
 	}
 
 	return video, nil
@@ -907,6 +932,10 @@ func (s *VideoService) UpdateVideo(ctx context.Context, input UpdateVideoInput) 
 		return nil, fmt.Errorf("failed to update video: %w", err)
 	}
 
+	// Invalidate cache
+	cacheKey := fmt.Sprintf("%s:video:%s", s.config.RedisKeyPrefix, video.ID)
+	s.redis.Del(ctx, cacheKey)
+
 	// Update hashtags if provided
 	if input.Hashtags != nil {
 		if err := s.setVideoHashtags(ctx, video.ID, input.Hashtags); err != nil {
@@ -946,6 +975,10 @@ func (s *VideoService) DeleteVideo(ctx context.Context, videoID, userID uuid.UUI
 	if err := s.videoRepo.Delete(ctx, videoID); err != nil {
 		return fmt.Errorf("failed to delete video: %w", err)
 	}
+
+	// Invalidate cache
+	cacheKey := fmt.Sprintf("%s:video:%s", s.config.RedisKeyPrefix, videoID)
+	s.redis.Del(ctx, cacheKey)
 
 	// Publish deletion event for cleanup
 	fileRefs := make([]kafka.FileReference, len(files))
@@ -1008,6 +1041,23 @@ func (s *VideoService) ListUserVideos(ctx context.Context, userID uuid.UUID, req
 func (s *VideoService) ListPublicVideos(ctx context.Context, limit, offset int) ([]*models.Video, int64, error) {
 	limit, offset = s.normalizePagination(limit, offset)
 
+	// Try cache (only for first page to avoid complex key mgmt)
+	// We only cache the first page (offset 0)
+	var cacheKey string
+	if offset == 0 {
+		cacheKey = fmt.Sprintf("%s:videos:public:feed:%d", s.config.RedisKeyPrefix, limit)
+		cached, err := s.redis.Get(ctx, cacheKey).Result()
+		if err == nil {
+			var result struct {
+				Videos []*models.Video
+				Total  int64
+			}
+			if err := json.Unmarshal([]byte(cached), &result); err == nil {
+				return result.Videos, result.Total, nil
+			}
+		}
+	}
+
 	videos, total, err := s.videoRepo.ListPublic(ctx, limit, offset)
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to list public videos: %w", err)
@@ -1018,6 +1068,20 @@ func (s *VideoService) ListPublicVideos(ctx context.Context, limit, offset int) 
 		slog.Warn("Failed to batch load relations",
 			"video_count", len(videos),
 			"error", err)
+	}
+
+	// Cache result (short TTL)
+	if cacheKey != "" && len(videos) > 0 {
+		result := struct {
+			Videos []*models.Video
+			Total  int64
+		}{
+			Videos: videos,
+			Total:  total,
+		}
+		if encoded, err := json.Marshal(result); err == nil {
+			s.redis.Set(ctx, cacheKey, encoded, 30*time.Second)
+		}
 	}
 
 	return videos, total, nil
@@ -1287,21 +1351,32 @@ func (s *VideoService) GetPlaybackURLs(ctx context.Context, videoID uuid.UUID, u
 		return nil, fmt.Errorf("failed to get video files: %w", err)
 	}
 
+	// Generate auth token
+	token, err := s.GenerateMediaToken()
+	if err != nil {
+		slog.Warn("Failed to generate media token", "error", err)
+		// Continue without token (might fail if CDN requires it)
+	}
+
 	output := &PlaybackURLsOutput{
 		VideoID:   videoID,
 		Qualities: make([]VideoQualityOutput, 0),
+		Token:     token,
 	}
 
 	for _, f := range files {
-		url := f.GetPublicURL()
+		// Use CDN URL with token
+		url := s.GetCDNURL(f.S3Key, token)
 
 		switch f.FileType {
 		case models.FileTypeThumbnail:
-			output.ThumbnailURL = url
+			output.ThumbnailUrl = url
 		case models.FileTypePreview:
-			output.PreviewURL = url
+			output.PreviewUrl = url
+		case models.FileTypeVTT:
+			output.VttUrl = url
 		case models.FileTypeHLS:
-			output.HLSURL = url
+			output.HlsUrl = url
 		case models.FileTypeProgressive, models.FileTypeSource:
 			quality := VideoQualityOutput{
 				URL: url,
@@ -1332,9 +1407,11 @@ func (s *VideoService) GetPlaybackURLs(ctx context.Context, videoID uuid.UUID, u
 type PlaybackURLsOutput struct {
 	VideoID      uuid.UUID
 	Qualities    []VideoQualityOutput
-	HLSURL       string
-	ThumbnailURL string
-	PreviewURL   string
+	HlsUrl       string
+	ThumbnailUrl string
+	PreviewUrl   string
+	VttUrl       string // URL for Seek Preview VTT
+	Token        string // Auth token for the CDN
 }
 
 // VideoQualityOutput holds quality information

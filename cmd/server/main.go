@@ -149,6 +149,8 @@ func main() {
 			MaxPageSize:       cfg.Service.MaxPageSize,
 			TrendingSoundsMin: cfg.Service.TrendingSoundsMin,
 			RedisKeyPrefix:    cfg.Redis.KeyPrefix,
+			MediaAuthSecret:   cfg.Service.MediaAuthSecret,
+			MediaCDNDomain:    cfg.Service.MediaCDNDomain,
 		},
 		s3Client,
 		kafkaPublisher,

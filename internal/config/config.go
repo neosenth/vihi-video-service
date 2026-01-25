@@ -80,8 +80,10 @@ type ServiceConfig struct {
 	DefaultPageSize   int
 	MaxPageSize       int
 	TrendingSoundsMin int64
-	ServiceName       string           // Name of this service
-	InternalEndpoints map[string]bool  // Service-to-service only RPCs
+	ServiceName       string          // Name of this service
+	InternalEndpoints map[string]bool // Service-to-service only RPCs
+	MediaAuthSecret   string          // Secret for signing media tokens
+	MediaCDNDomain    string          // Domain for media CDN (e.g. media.vihi.neosenth.com)
 }
 
 // UserServiceConfig holds User Service client configuration
@@ -148,6 +150,8 @@ func Load() (*Config, error) {
 			TrendingSoundsMin: getEnvInt64("TRENDING_SOUNDS_MIN", 10),
 			ServiceName:       getEnv("SERVICE_NAME", "video-service"),
 			InternalEndpoints: make(map[string]bool),
+			MediaAuthSecret:   getEnv("MEDIA_AUTH_SECRET", ""),
+			MediaCDNDomain:    getEnv("MEDIA_CDN_DOMAIN", ""),
 		},
 		UserService: UserServiceConfig{
 			URL:      getEnv("USER_SERVICE_URL", "http://localhost:8001"),
