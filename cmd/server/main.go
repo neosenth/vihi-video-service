@@ -167,6 +167,7 @@ func main() {
 
 	// Initialize handler
 	videoHandler := handler.NewVideoServiceHandler(videoService)
+	internalVideoHandler := handler.NewInternalVideoServiceHandler(videoService)
 
 	// Create interceptors
 	interceptors := connect.WithInterceptors(
@@ -177,8 +178,12 @@ func main() {
 	mux := http.NewServeMux()
 
 	// Register video service
-	path, handler := videov1connect.NewVideoServiceHandler(videoHandler, interceptors)
-	mux.Handle(path, handler)
+	path, h := videov1connect.NewVideoServiceHandler(videoHandler, interceptors)
+	mux.Handle(path, h)
+
+	// Register internal video service (for service-to-service communication)
+	internalPath, internalH := videov1connect.NewInternalVideoServiceHandler(internalVideoHandler, interceptors)
+	mux.Handle(internalPath, internalH)
 
 	// Register gRPC reflection if enabled
 	if cfg.Server.EnableReflection {
