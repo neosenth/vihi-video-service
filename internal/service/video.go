@@ -1857,6 +1857,11 @@ func (s *VideoService) BatchAddVideoFiles(ctx context.Context, input BatchAddVid
 	return filesAdded, nil
 }
 
+// GetMediaCDNDomain returns the configured media CDN domain
+func (s *VideoService) GetMediaCDNDomain() string {
+	return s.config.MediaCDNDomain
+}
+
 // Ensure io.Reader is used (for compile-time check)
 var _ io.Reader = (*bytes.Reader)(nil)
 

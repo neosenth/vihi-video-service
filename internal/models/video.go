@@ -100,33 +100,6 @@ func (v *Video) CanBeEditedBy(userID uuid.UUID) bool {
 	return v.UserID == userID
 }
 
-// GetThumbnailURL returns the thumbnail URL from the video files
-func (v *Video) GetThumbnailURL() string {
-	for _, f := range v.Files {
-		if f.FileType == FileTypeThumbnail {
-			return f.GetPublicURL()
-		}
-	}
-	return ""
-}
-
-// GetVideoURL returns the primary video URL
-func (v *Video) GetVideoURL() string {
-	// Prefer HLS, then highest quality progressive
-	for _, f := range v.Files {
-		if f.FileType == FileTypeHLS {
-			return f.GetPublicURL()
-		}
-	}
-	// Fall back to source or highest quality
-	for _, f := range v.Files {
-		if f.FileType == FileTypeSource || f.FileType == FileTypeProgressive {
-			return f.GetPublicURL()
-		}
-	}
-	return ""
-}
-
 // Location represents a geographic location
 type Location struct {
 	Latitude  float64

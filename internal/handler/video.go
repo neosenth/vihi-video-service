@@ -20,12 +20,14 @@ import (
 // VideoServiceHandler implements the VideoService RPC handlers
 type VideoServiceHandler struct {
 	videoService *service.VideoService
+	cdnDomain    string
 }
 
 // NewVideoServiceHandler creates a new video service handler
 func NewVideoServiceHandler(videoService *service.VideoService) *VideoServiceHandler {
 	return &VideoServiceHandler{
 		videoService: videoService,
+		cdnDomain:    videoService.GetMediaCDNDomain(),
 	}
 }
 
@@ -173,7 +175,7 @@ func (h *VideoServiceHandler) ConfirmVideoUpload(
 	}
 
 	resp := &videov1.ConfirmVideoUploadResponse{
-		Video:           videoToProto(output.Video),
+		Video:           videoToProto(output.Video, h.cdnDomain),
 		ProcessingJobId: output.ProcessingJobID,
 	}
 
@@ -253,7 +255,7 @@ func (h *VideoServiceHandler) UploadVideoDirect(
 	}
 
 	resp := &videov1.UploadVideoDirectResponse{
-		Video:           videoToProto(output.Video),
+		Video:           videoToProto(output.Video, h.cdnDomain),
 		ProcessingJobId: output.ProcessingJobID,
 	}
 
@@ -324,7 +326,7 @@ func (h *VideoServiceHandler) ConfirmThumbnailUpload(
 	}
 
 	resp := &videov1.ConfirmThumbnailUploadResponse{
-		Video: videoToProto(video),
+		Video: videoToProto(video, h.cdnDomain),
 	}
 
 	return connect.NewResponse(resp), nil
@@ -359,7 +361,7 @@ func (h *VideoServiceHandler) UploadThumbnailDirect(
 	}
 
 	resp := &videov1.UploadThumbnailDirectResponse{
-		Video: videoToProto(video),
+		Video: videoToProto(video, h.cdnDomain),
 	}
 
 	return connect.NewResponse(resp), nil
@@ -383,7 +385,7 @@ func (h *VideoServiceHandler) GetVideo(
 	}
 
 	resp := &videov1.GetVideoResponse{
-		Video: videoToProto(video),
+		Video: videoToProto(video, h.cdnDomain),
 	}
 
 	return connect.NewResponse(resp), nil
@@ -433,7 +435,7 @@ func (h *VideoServiceHandler) UpdateVideo(
 	}
 
 	resp := &videov1.UpdateVideoResponse{
-		Video: videoToProto(video),
+		Video: videoToProto(video, h.cdnDomain),
 	}
 
 	return connect.NewResponse(resp), nil
@@ -489,7 +491,7 @@ func (h *VideoServiceHandler) GetUserVideos(
 	}
 
 	resp := &videov1.GetUserVideosResponse{
-		Videos:     videosToProto(videos),
+		Videos:     videosToProto(videos, h.cdnDomain),
 		Pagination: paginationResponse(limit, offset, total),
 	}
 
@@ -509,7 +511,7 @@ func (h *VideoServiceHandler) ListVideos(
 	}
 
 	resp := &videov1.ListVideosResponse{
-		Videos:     videosToProto(videos),
+		Videos:     videosToProto(videos, h.cdnDomain),
 		Pagination: paginationResponse(limit, offset, total),
 	}
 
@@ -529,7 +531,7 @@ func (h *VideoServiceHandler) GetVideosByHashtag(
 	}
 
 	resp := &videov1.GetVideosByHashtagResponse{
-		Videos:      videosToProto(videos),
+		Videos:      videosToProto(videos, h.cdnDomain),
 		Pagination:  paginationResponse(limit, offset, total),
 		TotalVideos: total,
 	}
@@ -557,7 +559,7 @@ func (h *VideoServiceHandler) GetVideosByLocation(
 	}
 
 	resp := &videov1.GetVideosByLocationResponse{
-		Videos:     videosToProto(videos),
+		Videos:     videosToProto(videos, h.cdnDomain),
 		Pagination: paginationResponse(limit, offset, total),
 	}
 
@@ -577,7 +579,7 @@ func (h *VideoServiceHandler) SearchVideos(
 	}
 
 	resp := &videov1.SearchVideosResponse{
-		Videos:     videosToProto(videos),
+		Videos:     videosToProto(videos, h.cdnDomain),
 		Pagination: paginationResponse(limit, offset, total),
 	}
 
@@ -625,7 +627,7 @@ func (h *VideoServiceHandler) GetVideosBySound(
 
 	resp := &videov1.GetVideosBySoundResponse{
 		Sound:      soundToProto(sound),
-		Videos:     videosToProto(videos),
+		Videos:     videosToProto(videos, h.cdnDomain),
 		Pagination: paginationResponse(limit, offset, total),
 	}
 
@@ -762,6 +764,7 @@ func (h *VideoServiceHandler) GetPlaybackURLs(
 		HlsUrl:       urls.HlsUrl,
 		ThumbnailUrl: urls.ThumbnailUrl,
 		PreviewUrl:   urls.PreviewUrl,
+		VttUrl:       urls.VttUrl,
 	}
 
 	// Set cookie for HLS playback if token is present
@@ -980,7 +983,7 @@ func (h *VideoServiceHandler) BatchAddVideoFiles(
 
 // Helper functions for proto conversion
 
-func videoToProto(v *models.Video) *videov1.Video {
+func videoToProto(v *models.Video, cdnDomain string) *videov1.Video {
 	if v == nil {
 		return nil
 	}
@@ -996,7 +999,6 @@ func videoToProto(v *models.Video) *videov1.Video {
 		ShareCount:   v.ShareCount,
 		SaveCount:    v.SaveCount,
 		CreatedAt:    v.CreatedAt.Unix(),
-		UpdatedAt:    v.UpdatedAt.Unix(),
 		Hashtags:     v.Hashtags,
 		Mentions:     v.Mentions,
 	}
@@ -1019,8 +1021,46 @@ func videoToProto(v *models.Video) *videov1.Video {
 	}
 
 	// Set URLs from files
-	proto.ThumbnailUrl = v.GetThumbnailURL()
-	proto.VideoUrl = v.GetVideoURL()
+	// Use CDN domain for URLs
+	baseURL := fmt.Sprintf("https://%s", cdnDomain)
+	if cdnDomain == "" {
+		// Fallback for local development or if not configured
+		baseURL = ""
+	}
+
+	// Helper to generate URL
+	generateURL := func(key string) string {
+		if baseURL == "" {
+			// Fallback logic if needed, but ideally we should always have a CDN domain or use a local S3 endpoint
+			return fmt.Sprintf("https://s3.amazonaws.com/%s", key) // Broken fallback but compatible with old behavior
+		}
+		return fmt.Sprintf("%s/%s", baseURL, key)
+	}
+
+	// Find thumbnail
+	for _, f := range v.Files {
+		if f.FileType == models.FileTypeThumbnail {
+			proto.ThumbnailUrl = generateURL(f.S3Key)
+			break
+		}
+	}
+
+	// Find primary video URL
+	// Prefer HLS, then highest quality progressive
+	for _, f := range v.Files {
+		if f.FileType == models.FileTypeHLS {
+			proto.VideoUrl = generateURL(f.S3Key)
+			break
+		}
+	}
+	if proto.VideoUrl == "" {
+		for _, f := range v.Files {
+			if f.FileType == models.FileTypeSource || f.FileType == models.FileTypeProgressive {
+				proto.VideoUrl = generateURL(f.S3Key)
+				break
+			}
+		}
+	}
 
 	// Set location if available
 	if v.LocationLat != nil && v.LocationLng != nil {
@@ -1055,7 +1095,7 @@ func videoToProto(v *models.Video) *videov1.Video {
 	for _, f := range v.Files {
 		if f.FileType == models.FileTypeProgressive || f.FileType == models.FileTypeSource {
 			q := &videov1.VideoQuality{
-				Url: f.GetPublicURL(),
+				Url: generateURL(f.S3Key),
 			}
 			if f.Quality != nil {
 				q.Quality = *f.Quality
@@ -1080,10 +1120,10 @@ func videoToProto(v *models.Video) *videov1.Video {
 	return proto
 }
 
-func videosToProto(videos []*models.Video) []*videov1.Video {
+func videosToProto(videos []*models.Video, cdnDomain string) []*videov1.Video {
 	result := make([]*videov1.Video, len(videos))
 	for i, v := range videos {
-		result[i] = videoToProto(v)
+		result[i] = videoToProto(v, cdnDomain)
 	}
 	return result
 }

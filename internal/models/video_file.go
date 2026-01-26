@@ -1,7 +1,6 @@
 package models
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -50,13 +49,6 @@ type VideoFile struct {
 	ProcessingStatus string    `db:"processing_status"`
 	CreatedAt        time.Time `db:"created_at"`
 	UpdatedAt        time.Time `db:"updated_at"`
-}
-
-// GetPublicURL generates a public URL for the file
-// In production, this would use CDN URLs or presigned URLs
-func (vf *VideoFile) GetPublicURL() string {
-	// This is a placeholder - in production, you'd use CloudFront or similar
-	return fmt.Sprintf("https://%s.s3.amazonaws.com/%s", vf.S3Bucket, vf.S3Key)
 }
 
 // IsReady returns true if the file has been processed successfully
