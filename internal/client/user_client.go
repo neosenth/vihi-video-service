@@ -16,9 +16,9 @@ import (
 	"git.xsenth.com/neosenth/vihi-gen-go/user/v1/userv1connect"
 )
 
-// UserClient handles communication with the User Service
+// UserClient handles communication with the User Service (internal GetUser only)
 type UserClient struct {
-	client      userv1connect.UserServiceClient
+	client      userv1connect.InternalUserServiceClient
 	cache       *userCache
 	serviceName string // Name of this service for service-to-service calls
 }
@@ -50,7 +50,7 @@ func NewUserClient(cfg UserClientConfig) *UserClient {
 		Timeout: cfg.Timeout,
 	}
 
-	client := userv1connect.NewUserServiceClient(
+	client := userv1connect.NewInternalUserServiceClient(
 		httpClient,
 		cfg.BaseURL,
 		connect.WithGRPC(),
@@ -78,7 +78,7 @@ func (c *UserClient) GetUserSummary(ctx context.Context, userID uuid.UUID) (*mod
 		return summary, nil
 	}
 
-	// Fetch from User Service (internal endpoint - service-to-service only)
+	// Fetch from Internal User Service (service-to-service only)
 	req := connect.NewRequest(&userv1.GetUserRequest{
 		Id: userID.String(),
 	})
