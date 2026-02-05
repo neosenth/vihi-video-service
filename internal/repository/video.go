@@ -447,3 +447,13 @@ func (r *VideoRepository) GetStatsByVideoIDs(ctx context.Context, videoIDs []uui
 	}
 	return result, nil
 }
+
+// RefreshSearchIndex refreshes the video_search_index materialized view concurrently
+// This is a non-blocking operation that allows reads during refresh
+func (r *VideoRepository) RefreshSearchIndex(ctx context.Context) error {
+	_, err := r.db.ExecContext(ctx, "REFRESH MATERIALIZED VIEW CONCURRENTLY video_search_index")
+	if err != nil {
+		return fmt.Errorf("failed to refresh search index: %w", err)
+	}
+	return nil
+}

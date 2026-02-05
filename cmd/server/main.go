@@ -25,6 +25,7 @@ import (
 	"vihi-video-service/internal/middleware"
 	"vihi-video-service/internal/repository"
 	"vihi-video-service/internal/service"
+	"vihi-video-service/pkg/distributed"
 	"vihi-video-service/pkg/kafka"
 	"vihi-video-service/pkg/s3"
 
@@ -219,6 +220,65 @@ func main() {
 		Handler: h2c.NewHandler(mux, &http2.Server{}),
 	}
 
+	// Initialize distributed lock for search index refresh
+	distLock := distributed.NewLock(redisClient, cfg.Redis.KeyPrefix)
+
+	// Start background search index refresh goroutine
+	var searchIndexTicker *time.Ticker
+	searchIndexDone := make(chan struct{})
+	if cfg.Service.SearchIndexRefreshEnabled {
+		searchIndexTicker = time.NewTicker(cfg.Service.SearchIndexRefreshInterval)
+		go func() {
+			logger.Info("Search index refresh background task started",
+				"interval", cfg.Service.SearchIndexRefreshInterval,
+				"lockTTL", cfg.Service.SearchIndexLockTTL)
+
+			for {
+				select {
+				case <-searchIndexDone:
+					logger.Info("Search index refresh background task stopped")
+					return
+				case <-searchIndexTicker.C:
+					refreshCtx, refreshCancel := context.WithTimeout(context.Background(), cfg.Service.SearchIndexLockTTL)
+
+					// Try to acquire distributed lock
+					acquired, err := distLock.Acquire(refreshCtx, "search-index-refresh", cfg.Service.SearchIndexLockTTL)
+					if err != nil {
+						logger.Error("Failed to acquire search index refresh lock", "error", err)
+						refreshCancel()
+						continue
+					}
+
+					if !acquired {
+						logger.Debug("Search index refresh skipped - another instance is running")
+						refreshCancel()
+						continue
+					}
+
+					// Execute the refresh
+					logger.Info("Starting search index refresh")
+					startTime := time.Now()
+
+					if err := videoRepo.RefreshSearchIndex(refreshCtx); err != nil {
+						logger.Error("Failed to refresh search index", "error", err)
+					} else {
+						logger.Info("Search index refreshed successfully",
+							"duration", time.Since(startTime))
+					}
+
+					// Release the lock
+					if err := distLock.Release(refreshCtx, "search-index-refresh"); err != nil {
+						logger.Error("Failed to release search index refresh lock", "error", err)
+					}
+
+					refreshCancel()
+				}
+			}
+		}()
+	} else {
+		logger.Info("Search index refresh is disabled")
+	}
+
 	// Start server in goroutine
 	go func() {
 		logger.Info("Server listening", "addr", cfg.GetServerAddr())
@@ -233,6 +293,12 @@ func main() {
 	<-quit
 
 	logger.Info("Shutting down server...")
+
+	// Stop search index refresh ticker
+	if searchIndexTicker != nil {
+		searchIndexTicker.Stop()
+		close(searchIndexDone)
+	}
 
 	// Graceful shutdown
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)

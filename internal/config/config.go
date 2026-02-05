@@ -75,15 +75,18 @@ type KafkaConfig struct {
 
 // ServiceConfig holds service-specific configuration
 type ServiceConfig struct {
-	MaxVideoSize      int64
-	MaxThumbnailSize  int64
-	DefaultPageSize   int
-	MaxPageSize       int
-	TrendingSoundsMin int64
-	ServiceName       string          // Name of this service
-	InternalEndpoints map[string]bool // Service-to-service only RPCs
-	MediaAuthSecret   string          // Secret for signing media tokens
-	MediaCDNDomain    string          // Domain for media CDN (e.g. media.vihi.neosenth.com)
+	MaxVideoSize               int64
+	MaxThumbnailSize           int64
+	DefaultPageSize            int
+	MaxPageSize                int
+	TrendingSoundsMin          int64
+	ServiceName                string          // Name of this service
+	InternalEndpoints          map[string]bool // Service-to-service only RPCs
+	MediaAuthSecret            string          // Secret for signing media tokens
+	MediaCDNDomain             string          // Domain for media CDN (e.g. media.vihi.neosenth.com)
+	SearchIndexRefreshInterval time.Duration   // Interval for refreshing search index materialized view
+	SearchIndexRefreshEnabled  bool            // Enable/disable search index refresh
+	SearchIndexLockTTL         time.Duration   // TTL for distributed lock during refresh
 }
 
 // UserServiceConfig holds User Service client configuration
@@ -143,15 +146,18 @@ func Load() (*Config, error) {
 			RequiredAcks:    getEnvInt("KAFKA_REQUIRED_ACKS", -1),
 		},
 		Service: ServiceConfig{
-			MaxVideoSize:      getEnvInt64("MAX_VIDEO_SIZE", 500*1024*1024),
-			MaxThumbnailSize:  getEnvInt64("MAX_THUMBNAIL_SIZE", 5*1024*1024),
-			DefaultPageSize:   getEnvInt("DEFAULT_PAGE_SIZE", 20),
-			MaxPageSize:       getEnvInt("MAX_PAGE_SIZE", 100),
-			TrendingSoundsMin: getEnvInt64("TRENDING_SOUNDS_MIN", 10),
-			ServiceName:       getEnv("SERVICE_NAME", "video-service"),
-			InternalEndpoints: make(map[string]bool),
-			MediaAuthSecret:   getEnv("MEDIA_AUTH_SECRET", ""),
-			MediaCDNDomain:    getEnv("MEDIA_CDN_DOMAIN", ""),
+			MaxVideoSize:               getEnvInt64("MAX_VIDEO_SIZE", 500*1024*1024),
+			MaxThumbnailSize:           getEnvInt64("MAX_THUMBNAIL_SIZE", 5*1024*1024),
+			DefaultPageSize:            getEnvInt("DEFAULT_PAGE_SIZE", 20),
+			MaxPageSize:                getEnvInt("MAX_PAGE_SIZE", 100),
+			TrendingSoundsMin:          getEnvInt64("TRENDING_SOUNDS_MIN", 10),
+			ServiceName:                getEnv("SERVICE_NAME", "video-service"),
+			InternalEndpoints:          make(map[string]bool),
+			MediaAuthSecret:            getEnv("MEDIA_AUTH_SECRET", ""),
+			MediaCDNDomain:             getEnv("MEDIA_CDN_DOMAIN", ""),
+			SearchIndexRefreshInterval: getEnvDuration("SEARCH_INDEX_REFRESH_INTERVAL", 5*time.Minute),
+			SearchIndexRefreshEnabled:  getEnvBool("SEARCH_INDEX_REFRESH_ENABLED", true),
+			SearchIndexLockTTL:         getEnvDuration("SEARCH_INDEX_LOCK_TTL", 10*time.Minute),
 		},
 		UserService: UserServiceConfig{
 			URL:      getEnv("USER_SERVICE_URL", "http://localhost:8001"),
