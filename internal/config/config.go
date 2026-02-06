@@ -140,8 +140,8 @@ func Load() (*Config, error) {
 		},
 		Kafka: KafkaConfig{
 			Brokers:         getEnvSlice("KAFKA_BROKERS", []string{"localhost:9092"}),
-			ProcessingTopic: getEnv("KAFKA_PROCESSING_TOPIC", "video-processing"),
-			StatusTopic:     getEnv("KAFKA_STATUS_TOPIC", "video-status"),
+			ProcessingTopic: getEnv("KAFKA_PROCESSING_TOPIC", "vihi.video.lifecycle.events.v1"),
+			StatusTopic:     getEnv("KAFKA_STATUS_TOPIC", "vihi.video.processing.events.v1"),
 			WriteTimeout:    getEnvDuration("KAFKA_WRITE_TIMEOUT", 10*time.Second),
 			RequiredAcks:    getEnvInt("KAFKA_REQUIRED_ACKS", -1),
 		},
