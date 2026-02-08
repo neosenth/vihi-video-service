@@ -153,7 +153,7 @@ func Load() (*Config, error) {
 			TrendingSoundsMin:          getEnvInt64("TRENDING_SOUNDS_MIN", 10),
 			ServiceName:                getEnv("SERVICE_NAME", "video-service"),
 			InternalEndpoints:          make(map[string]bool),
-			MediaAuthSecret:            getEnv("MEDIA_AUTH_SECRET", ""),
+			MediaAuthSecret:            getEnv("MEDIA_CDN_AUTH_SECRET", ""),
 			MediaCDNDomain:             getEnv("MEDIA_CDN_DOMAIN", ""),
 			SearchIndexRefreshInterval: getEnvDuration("SEARCH_INDEX_REFRESH_INTERVAL", 5*time.Minute),
 			SearchIndexRefreshEnabled:  getEnvBool("SEARCH_INDEX_REFRESH_ENABLED", true),
