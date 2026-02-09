@@ -295,7 +295,7 @@ curl -X POST http://localhost:8000/video.v1.VideoService/GetVideo \
     "description": "My first video upload!",
     "status": "VIDEO_STATUS_READY",
     "visibility": "VIDEO_VISIBILITY_PUBLIC",
-    "thumbnailUrl": "https://pub-f4545376ce354c42a3f0e3986f0f5047.r2.dev/thumbnails/...",
+    "thumbnailUrl": "https://pub-f4545376ce354c42a3f0e3986f0f5047.r2.dev/videos/{userId}/{videoId}/thumbnail/default.jpg",
     "videoUrl": "https://pub-f4545376ce354c42a3f0e3986f0f5047.r2.dev/videos/...",
     "hashtags": ["test", "demo"],
     "viewCount": "0",
@@ -372,7 +372,7 @@ curl -X POST http://localhost:8000/video.v1.VideoService/GetPlaybackURLs \
     }
   ],
   "hlsUrl": "https://pub-f4545376ce354c42a3f0e3986f0f5047.r2.dev/videos/hls/.../playlist.m3u8",
-  "thumbnailUrl": "https://pub-f4545376ce354c42a3f0e3986f0f5047.r2.dev/thumbnails/...",
+  "thumbnailUrl": "https://pub-f4545376ce354c42a3f0e3986f0f5047.r2.dev/videos/{userId}/{videoId}/thumbnail/default.jpg",
   "previewUrl": "https://pub-f4545376ce354c42a3f0e3986f0f5047.r2.dev/previews/..."
 }
 ```

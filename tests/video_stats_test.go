@@ -15,11 +15,8 @@ import (
 )
 
 const (
-	statsGatewayURL     = "http://localhost:8000"
-	statsTestUserID     = "1df3efc7-d10b-4fc6-91fc-1791e20a840b"
-	// JWT token - expires at 1768407133 (2026-01-14)
-	statsTestToken      = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoiMWRmM2VmYzctZDEwYi00ZmM2LTkxZmMtMTc5MWUyMGE4NDBiIiwicm9sZSI6InVzZXIiLCJleHAiOjE3Njg0MDcxMzMsImlhdCI6MTc2ODMyMDczM30.pKgB4E-V5Om5VQZU4CGQS82r6eaS0LkD8koUTng_7Y8"
-	statsTestVideoPath  = "/Users/satish/Downloads/fashion_360_video.mp4"
+	statsGatewayURL = "http://localhost:8000"
+	statsTestUserID = "1df3efc7-d10b-4fc6-91fc-1791e20a840b"
 )
 
 // GetVideoStats Request/Response types
@@ -65,15 +62,15 @@ type GetPlaybackURLsRequest struct {
 }
 
 type GetPlaybackURLsResponse struct {
-	VideoID  string        `json:"videoId"`
-	Playback PlaybackURLs  `json:"playback"`
+	VideoID  string       `json:"videoId"`
+	Playback PlaybackURLs `json:"playback"`
 }
 
 type PlaybackURLs struct {
-	Original     string         `json:"original"`
-	Adaptive     AdaptiveURLs   `json:"adaptive"`
-	Progressive  []QualityURL   `json:"progressive"`
-	ThumbnailURL string         `json:"thumbnailUrl"`
+	Original     string       `json:"original"`
+	Adaptive     AdaptiveURLs `json:"adaptive"`
+	Progressive  []QualityURL `json:"progressive"`
+	ThumbnailURL string       `json:"thumbnailUrl"`
 }
 
 type AdaptiveURLs struct {
@@ -337,6 +334,7 @@ func TestGetProcessingStatus_UnauthorizedAccess(t *testing.T) {
 // createFullVideoUpload performs complete upload flow: InitiateUpload -> R2 Upload -> ConfirmUpload
 func createFullVideoUpload(t *testing.T, description string, hashtags []string) string {
 	// Get file info
+	statsTestVideoPath := e2eVideoPath(t)
 	fileInfo, err := os.Stat(statsTestVideoPath)
 	require.NoError(t, err, "Test video file should exist at "+statsTestVideoPath)
 	fileSize := fileInfo.Size()
@@ -355,7 +353,7 @@ func createFullVideoUpload(t *testing.T, description string, hashtags []string) 
 	req, _ := http.NewRequest("POST", statsGatewayURL+"/video.v1.VideoService/InitiateUpload",
 		bytes.NewBuffer(jsonData))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+statsTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 60 * time.Second}
 	httpResp, err := client.Do(req)
@@ -399,7 +397,7 @@ func createFullVideoUpload(t *testing.T, description string, hashtags []string) 
 	confirmHTTP, _ := http.NewRequest("POST", statsGatewayURL+"/video.v1.VideoService/ConfirmUpload",
 		bytes.NewBuffer(jsonData))
 	confirmHTTP.Header.Set("Content-Type", "application/json")
-	confirmHTTP.Header.Set("Authorization", "Bearer "+statsTestToken)
+	confirmHTTP.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	confirmResp, err := client.Do(confirmHTTP)
 	require.NoError(t, err, "ConfirmUpload should succeed")
@@ -416,7 +414,7 @@ func getVideoByIDForStats(t *testing.T, videoID string) (*StatsVideoSummary, err
 	req, _ := http.NewRequest("POST", statsGatewayURL+"/video.v1.VideoService/GetVideo",
 		bytes.NewBuffer(jsonData))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+statsTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -450,7 +448,7 @@ func sendGetVideoStatsRequest(t *testing.T, reqBody GetVideoStatsRequest) (*GetV
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+statsTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -483,7 +481,7 @@ func sendGetProcessingStatusRequest(t *testing.T, reqBody GetProcessingStatusReq
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+statsTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -643,7 +641,7 @@ func sendGetPlaybackURLsRequest(t *testing.T, reqBody GetPlaybackURLsRequest) (*
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+statsTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -740,7 +738,7 @@ func TestE2E_IncrementViewCount_CompleteFlow(t *testing.T) {
 
 	sameViewerReq := IncrementViewCountRequest{
 		VideoID:    videoID,
-		ViewerID:   "viewer-123", // Same viewer
+		ViewerID:   "viewer-123",      // Same viewer
 		SessionID:  "session-abc-123", // Same session
 		DeviceInfo: "iOS/iPhone 15",
 	}
@@ -823,7 +821,7 @@ func sendIncrementViewCountRequest(t *testing.T, reqBody IncrementViewCountReque
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+statsTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)

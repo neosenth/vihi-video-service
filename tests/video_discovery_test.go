@@ -15,22 +15,19 @@ import (
 )
 
 const (
-	discoveryGatewayURL  = "http://localhost:8000"
-	discoveryTestUserID  = "1df3efc7-d10b-4fc6-91fc-1791e20a840b"
-	// JWT token - expires at 1768407133 (2026-01-14)
-	discoveryTestToken   = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoiMWRmM2VmYzctZDEwYi00ZmM2LTkxZmMtMTc5MWUyMGE4NDBiIiwicm9sZSI6InVzZXIiLCJleHAiOjE3Njg0MDcxMzMsImlhdCI6MTc2ODMyMDczM30.pKgB4E-V5Om5VQZU4CGQS82r6eaS0LkD8koUTng_7Y8"
-	discoveryTestVideoPath = "/Users/satish/Downloads/fashion_360_video.mp4"
+	discoveryGatewayURL = "http://localhost:8000"
+	discoveryTestUserID = "1df3efc7-d10b-4fc6-91fc-1791e20a840b"
 )
 
 // SearchVideos Request/Response types
 type SearchVideosRequest struct {
-	Query      string             `json:"query"`
-	Pagination PaginationRequest  `json:"pagination"`
+	Query      string            `json:"query"`
+	Pagination PaginationRequest `json:"pagination"`
 }
 
 type SearchVideosResponse struct {
-	Videos     []VideoSummary      `json:"videos"`
-	Pagination PaginationResponse  `json:"pagination"`
+	Videos     []VideoSummary     `json:"videos"`
+	Pagination PaginationResponse `json:"pagination"`
 }
 
 type VideoSummary struct {
@@ -64,10 +61,10 @@ type PaginationResponse struct {
 
 // GetVideosByLocation Request/Response types
 type GetVideosByLocationRequest struct {
-	Latitude   float64            `json:"latitude"`
-	Longitude  float64            `json:"longitude"`
-	RadiusKm   float64            `json:"radiusKm"`
-	Pagination PaginationRequest  `json:"pagination"`
+	Latitude   float64           `json:"latitude"`
+	Longitude  float64           `json:"longitude"`
+	RadiusKm   float64           `json:"radiusKm"`
+	Pagination PaginationRequest `json:"pagination"`
 }
 
 type GetVideosByLocationResponse struct {
@@ -527,9 +524,9 @@ type GetVideosByHashtagRequest struct {
 }
 
 type GetVideosByHashtagResponse struct {
-	Videos     []VideoSummary     `json:"videos"`
-	Pagination PaginationResponse `json:"pagination"`
-	TotalVideos string            `json:"totalVideos"`
+	Videos      []VideoSummary     `json:"videos"`
+	Pagination  PaginationResponse `json:"pagination"`
+	TotalVideos string             `json:"totalVideos"`
 }
 
 // ============================================================================
@@ -842,7 +839,7 @@ func getVideoByID(t *testing.T, videoID string) (*VideoSummary, error) {
 	req, _ := http.NewRequest("POST", discoveryGatewayURL+"/video.v1.VideoService/GetVideo",
 		bytes.NewBuffer(jsonData))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+discoveryTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -870,6 +867,7 @@ func getVideoByID(t *testing.T, videoID string) (*VideoSummary, error) {
 // createVideoWithLocation creates a test video with geo-location data
 func createVideoWithLocation(t *testing.T, description string, lat, lng float64, hashtags []string) string {
 	// Get file info
+	discoveryTestVideoPath := e2eVideoPath(t)
 	fileInfo, err := os.Stat(discoveryTestVideoPath)
 	require.NoError(t, err, "Test video file should exist")
 	fileSize := fileInfo.Size()
@@ -890,7 +888,7 @@ func createVideoWithLocation(t *testing.T, description string, lat, lng float64,
 	req, _ := http.NewRequest("POST", discoveryGatewayURL+"/video.v1.VideoService/InitiateUpload",
 		bytes.NewBuffer(jsonData))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+discoveryTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 60 * time.Second}
 	httpResp, err := client.Do(req)
@@ -934,7 +932,7 @@ func createVideoWithLocation(t *testing.T, description string, lat, lng float64,
 	confirmHTTP, _ := http.NewRequest("POST", discoveryGatewayURL+"/video.v1.VideoService/ConfirmUpload",
 		bytes.NewBuffer(jsonData))
 	confirmHTTP.Header.Set("Content-Type", "application/json")
-	confirmHTTP.Header.Set("Authorization", "Bearer "+discoveryTestToken)
+	confirmHTTP.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	confirmResp, err := client.Do(confirmHTTP)
 	require.NoError(t, err, "ConfirmUpload should succeed")
@@ -946,25 +944,26 @@ func createVideoWithLocation(t *testing.T, description string, lat, lng float64,
 // createVideoWithDescription creates a test video with actual file upload and description
 func createVideoWithDescription(t *testing.T, description string, hashtags []string) string {
 	// Get file info
+	discoveryTestVideoPath := e2eVideoPath(t)
 	fileInfo, err := os.Stat(discoveryTestVideoPath)
 	require.NoError(t, err, "Test video file should exist")
 	fileSize := fileInfo.Size()
 
 	// Step 1: Initiate Upload
 	initiateReq := map[string]interface{}{
-		"filename":    "test_discovery_video.mp4",
-		"file_size":   fileSize,
+		"filename":     "test_discovery_video.mp4",
+		"file_size":    fileSize,
 		"content_type": "video/mp4",
-		"description": description,
-		"visibility":  "public",
-		"hashtags":    hashtags,
+		"description":  description,
+		"visibility":   "public",
+		"hashtags":     hashtags,
 	}
 
 	jsonData, _ := json.Marshal(initiateReq)
 	req, _ := http.NewRequest("POST", discoveryGatewayURL+"/video.v1.VideoService/InitiateUpload",
 		bytes.NewBuffer(jsonData))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+discoveryTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 60 * time.Second}
 	httpResp, err := client.Do(req)
@@ -1008,7 +1007,7 @@ func createVideoWithDescription(t *testing.T, description string, hashtags []str
 	confirmHTTP, _ := http.NewRequest("POST", discoveryGatewayURL+"/video.v1.VideoService/ConfirmUpload",
 		bytes.NewBuffer(jsonData))
 	confirmHTTP.Header.Set("Content-Type", "application/json")
-	confirmHTTP.Header.Set("Authorization", "Bearer "+discoveryTestToken)
+	confirmHTTP.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	confirmResp, err := client.Do(confirmHTTP)
 	require.NoError(t, err, "ConfirmUpload should succeed")
@@ -1026,7 +1025,7 @@ func sendSearchVideosRequest(t *testing.T, reqBody SearchVideosRequest) (*Search
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+discoveryTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -1059,7 +1058,7 @@ func sendGetVideosByHashtagRequest(t *testing.T, reqBody GetVideosByHashtagReque
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+discoveryTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -1092,7 +1091,7 @@ func sendGetVideosByLocationRequest(t *testing.T, reqBody GetVideosByLocationReq
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+discoveryTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)

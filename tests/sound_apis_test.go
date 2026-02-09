@@ -14,10 +14,8 @@ import (
 )
 
 const (
-	soundGatewayURL     = "http://localhost:8000"
-	soundTestUserID     = "1df3efc7-d10b-4fc6-91fc-1791e20a840b"
-	soundTestToken      = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoiMWRmM2VmYzctZDEwYi00ZmM2LTkxZmMtMTc5MWUyMGE4NDBiIiwicm9sZSI6InVzZXIiLCJleHAiOjE3NjgzMTc3MTYsImlhdCI6MTc2ODIzMTMxNn0.BKz0YjFWAun77iUwfuxc9oArgRcKzEsjJseHx5vlMxU"
-	soundTestVideoPath  = "/Users/satish/Downloads/fashion_360_video.mp4"
+	soundGatewayURL = "http://localhost:8000"
+	soundTestUserID = "1df3efc7-d10b-4fc6-91fc-1791e20a840b"
 )
 
 // NOTE: Sound/Audio APIs require pre-existing sound records in the database.
@@ -34,15 +32,15 @@ type GetSoundRequest struct {
 }
 
 type GetSoundResponse struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	Artist      string `json:"artist,omitempty"`
-	Duration    int32  `json:"duration"`
-	S3Bucket    string `json:"s3Bucket"`
-	S3Key       string `json:"s3Key"`
-	UseCount    string `json:"useCount"`
-	IsOriginal  bool   `json:"isOriginal"`
-	CreatedAt   string `json:"createdAt"`
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Artist     string `json:"artist,omitempty"`
+	Duration   int32  `json:"duration"`
+	S3Bucket   string `json:"s3Bucket"`
+	S3Key      string `json:"s3Key"`
+	UseCount   string `json:"useCount"`
+	IsOriginal bool   `json:"isOriginal"`
+	CreatedAt  string `json:"createdAt"`
 }
 
 type GetVideosBySoundRequest struct {
@@ -51,9 +49,9 @@ type GetVideosBySoundRequest struct {
 }
 
 type GetVideosBySoundResponse struct {
-	Sound      GetSoundResponse      `json:"sound"`
-	Videos     []VideoSummary        `json:"videos"`
-	Pagination PaginationResponse    `json:"pagination"`
+	Sound      GetSoundResponse   `json:"sound"`
+	Videos     []VideoSummary     `json:"videos"`
+	Pagination PaginationResponse `json:"pagination"`
 }
 
 type SearchSoundsRequest struct {
@@ -62,8 +60,8 @@ type SearchSoundsRequest struct {
 }
 
 type SearchSoundsResponse struct {
-	Sounds     []GetSoundResponse    `json:"sounds"`
-	Pagination PaginationResponse    `json:"pagination"`
+	Sounds     []GetSoundResponse `json:"sounds"`
+	Pagination PaginationResponse `json:"pagination"`
 }
 
 // ============================================================================
@@ -336,7 +334,7 @@ func sendGetSoundRequest(t *testing.T, reqBody GetSoundRequest) (*GetSoundRespon
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+soundTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -369,7 +367,7 @@ func sendGetVideosBySoundRequest(t *testing.T, reqBody GetVideosBySoundRequest) 
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+soundTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -402,7 +400,7 @@ func sendSearchSoundsRequest(t *testing.T, reqBody SearchSoundsRequest) (*Search
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+soundTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)

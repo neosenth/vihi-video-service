@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	mgmtGatewayURL  = "http://localhost:8000"
-	mgmtTestUserID  = "1df3efc7-d10b-4fc6-91fc-1791e20a840b"
+	mgmtGatewayURL = "http://localhost:8000"
+	mgmtTestUserID = "1df3efc7-d10b-4fc6-91fc-1791e20a840b"
 	// Token valid until: 2026-01-11 (24h from issue)
 	mgmtAccessToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoiMWRmM2VmYzctZDEwYi00ZmM2LTkxZmMtMTc5MWUyMGE4NDBiIiwicm9sZSI6InVzZXIiLCJleHAiOjE3NjgxNTYyNjcsImlhdCI6MTc2ODA2OTg2N30.8R9jJ3_4o8In6SOkgBsz8aTziZSnBu4OuSXnTWUlMoU"
 )

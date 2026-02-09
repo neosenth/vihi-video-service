@@ -14,11 +14,8 @@ import (
 )
 
 const (
-	soundE2EGatewayURL  = "http://localhost:8000"
-	soundE2ETestUserID  = "1df3efc7-d10b-4fc6-91fc-1791e20a840b"
-	// JWT token - expires at 1768407133 (2026-01-14)
-	soundE2ETestToken   = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoiMWRmM2VmYzctZDEwYi00ZmM2LTkxZmMtMTc5MWUyMGE4NDBiIiwicm9sZSI6InVzZXIiLCJleHAiOjE3Njg0MDcxMzMsImlhdCI6MTc2ODMyMDczM30.pKgB4E-V5Om5VQZU4CGQS82r6eaS0LkD8koUTng_7Y8"
-	soundE2ETestVideoPath = "/Users/satish/Downloads/fashion_360_video.mp4"
+	soundE2EGatewayURL = "http://localhost:8000"
+	soundE2ETestUserID = "1df3efc7-d10b-4fc6-91fc-1791e20a840b"
 )
 
 // Sound E2E Request/Response types
@@ -52,23 +49,23 @@ type GetSoundE2EResponse struct {
 }
 
 type GetVideosBySoundE2ERequest struct {
-	SoundID    string                  `json:"soundId"`
+	SoundID    string                    `json:"soundId"`
 	Pagination SoundE2EPaginationRequest `json:"pagination"`
 }
 
 type GetVideosBySoundE2EResponse struct {
-	Sound      SoundE2ESound             `json:"sound"`
-	Videos     []SoundE2EVideoSummary    `json:"videos"`
+	Sound      SoundE2ESound              `json:"sound"`
+	Videos     []SoundE2EVideoSummary     `json:"videos"`
 	Pagination SoundE2EPaginationResponse `json:"pagination"`
 }
 
 type SearchSoundsE2ERequest struct {
-	Query      string                  `json:"query"`
+	Query      string                    `json:"query"`
 	Pagination SoundE2EPaginationRequest `json:"pagination"`
 }
 
 type SearchSoundsE2EResponse struct {
-	Sounds     []SoundE2ESound           `json:"sounds"`
+	Sounds     []SoundE2ESound            `json:"sounds"`
 	Pagination SoundE2EPaginationResponse `json:"pagination"`
 }
 
@@ -174,7 +171,7 @@ func sendGetTrendingSoundsRequest(t *testing.T, reqBody GetTrendingSoundsRequest
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+soundE2ETestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -268,7 +265,7 @@ func sendGetSoundE2ERequest(t *testing.T, reqBody GetSoundE2ERequest) (*GetSound
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+soundE2ETestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -387,7 +384,7 @@ func sendGetVideosBySoundE2ERequest(t *testing.T, reqBody GetVideosBySoundE2EReq
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+soundE2ETestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -525,7 +522,7 @@ func sendSearchSoundsE2ERequest(t *testing.T, reqBody SearchSoundsE2ERequest) (*
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+soundE2ETestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)

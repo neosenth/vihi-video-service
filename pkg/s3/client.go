@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"sort"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -137,14 +138,14 @@ func (c *Client) GenerateVideoUploadURL(ctx context.Context, userID, videoID uui
 	return result, nil
 }
 
-// GenerateThumbnailUploadURL generates a presigned URL for uploading a thumbnail
-// Path format: thumbnails/{userID}/{videoID}/default.{ext}
+// GenerateThumbnailUploadURL generates a presigned URL for uploading a thumbnail.
+// Path format: videos/{userID}/{videoID}/thumbnail/default.{ext}
 func (c *Client) GenerateThumbnailUploadURL(ctx context.Context, userID, videoID uuid.UUID, filename, contentType string) (*PresignedUploadResult, error) {
 	ext := filepath.Ext(filename)
 	if ext == "" {
 		ext = ".jpg" // Default extension
 	}
-	s3Key := fmt.Sprintf("thumbnails/%s/%s/default%s", userID.String(), videoID.String(), ext)
+	s3Key := fmt.Sprintf("videos/%s/%s/thumbnail/default%s", userID.String(), videoID.String(), ext)
 	result, err := c.generateSingleUpload(ctx, c.mediaBucket, s3Key, contentType)
 	if err != nil {
 		return nil, err
@@ -354,6 +355,32 @@ func (c *Client) DeleteObjects(ctx context.Context, bucket string, keys []string
 		},
 	})
 	return err
+}
+
+// ListObjectKeys returns object keys under a prefix (single page).
+// Intended for narrow prefixes like a single video's folder.
+func (c *Client) ListObjectKeys(ctx context.Context, bucket, prefix string, maxKeys int32) ([]string, error) {
+	if maxKeys <= 0 {
+		maxKeys = 1000
+	}
+
+	out, err := c.s3Client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
+		Bucket:  aws.String(bucket),
+		Prefix:  aws.String(prefix),
+		MaxKeys: aws.Int32(maxKeys),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list objects: %w", err)
+	}
+
+	keys := make([]string, 0, len(out.Contents))
+	for _, obj := range out.Contents {
+		if obj.Key != nil && *obj.Key != "" {
+			keys = append(keys, *obj.Key)
+		}
+	}
+	sort.Strings(keys)
+	return keys, nil
 }
 
 // GenerateDownloadURL generates a presigned URL for downloading an object

@@ -15,11 +15,8 @@ import (
 )
 
 const (
-	crudGatewayURL    = "http://localhost:8000"
-	crudTestUserID    = "1df3efc7-d10b-4fc6-91fc-1791e20a840b"
-	// JWT token - expires at 1768407133 (2026-01-14)
-	crudTestToken     = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoiMWRmM2VmYzctZDEwYi00ZmM2LTkxZmMtMTc5MWUyMGE4NDBiIiwicm9sZSI6InVzZXIiLCJleHAiOjE3Njg0MDcxMzMsImlhdCI6MTc2ODMyMDczM30.pKgB4E-V5Om5VQZU4CGQS82r6eaS0LkD8koUTng_7Y8"
-	crudTestVideoPath = "/Users/satish/Downloads/fashion_360_video.mp4"
+	crudGatewayURL = "http://localhost:8000"
+	crudTestUserID = "1df3efc7-d10b-4fc6-91fc-1791e20a840b"
 )
 
 // ============================================================================
@@ -428,6 +425,7 @@ type CRUDPaginationResponse struct {
 // ============================================================================
 
 func createCRUDTestVideo(t *testing.T, description string, hashtags []string) string {
+	crudTestVideoPath := e2eVideoPath(t)
 	fileInfo, err := os.Stat(crudTestVideoPath)
 	require.NoError(t, err, "Test video file should exist")
 	fileSize := fileInfo.Size()
@@ -446,7 +444,7 @@ func createCRUDTestVideo(t *testing.T, description string, hashtags []string) st
 	req, _ := http.NewRequest("POST", crudGatewayURL+"/video.v1.VideoService/InitiateUpload",
 		bytes.NewBuffer(jsonData))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+crudTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 60 * time.Second}
 	httpResp, err := client.Do(req)
@@ -489,7 +487,7 @@ func createCRUDTestVideo(t *testing.T, description string, hashtags []string) st
 	confirmHTTP, _ := http.NewRequest("POST", crudGatewayURL+"/video.v1.VideoService/ConfirmUpload",
 		bytes.NewBuffer(jsonData))
 	confirmHTTP.Header.Set("Content-Type", "application/json")
-	confirmHTTP.Header.Set("Authorization", "Bearer "+crudTestToken)
+	confirmHTTP.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	confirmResp, err := client.Do(confirmHTTP)
 	require.NoError(t, err, "ConfirmUpload should succeed")
@@ -505,7 +503,7 @@ func getCRUDVideoByID(t *testing.T, videoID string) (*CRUDVideoSummary, error) {
 	req, _ := http.NewRequest("POST", crudGatewayURL+"/video.v1.VideoService/GetVideo",
 		bytes.NewBuffer(jsonData))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+crudTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -539,7 +537,7 @@ func sendGetUserVideosRequest(t *testing.T, reqBody GetUserVideosRequest) (*GetU
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+crudTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -572,7 +570,7 @@ func sendUpdateVideoRequest(t *testing.T, reqBody UpdateVideoRequest) (*UpdateVi
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+crudTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -605,7 +603,7 @@ func sendDeleteVideoRequest(t *testing.T, reqBody DeleteVideoRequest) (*DeleteVi
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+crudTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -638,7 +636,7 @@ func sendListVideosRequest(t *testing.T, reqBody ListVideosRequest) (*ListVideos
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+crudTestToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)

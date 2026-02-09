@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	gatewayURL  = "http://localhost:8000"
-	testUserID  = "1df3efc7-d10b-4fc6-91fc-1791e20a840b"
+	gatewayURL = "http://localhost:8000"
+	testUserID = "1df3efc7-d10b-4fc6-91fc-1791e20a840b"
 	// Access token from authentication (expires: 1768156267 - 24h validity)
 	// Token valid until: 2026-01-11 (24h from issue)
 	accessToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoiMWRmM2VmYzctZDEwYi00ZmM2LTkxZmMtMTc5MWUyMGE4NDBiIiwicm9sZSI6InVzZXIiLCJleHAiOjE3NjgxNTYyNjcsImlhdCI6MTc2ODA2OTg2N30.8R9jJ3_4o8In6SOkgBsz8aTziZSnBu4OuSXnTWUlMoU"

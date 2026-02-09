@@ -16,11 +16,8 @@ import (
 )
 
 const (
-	e2eGatewayURL  = "http://localhost:8000"
-	e2eTestUserID  = "1df3efc7-d10b-4fc6-91fc-1791e20a840b"
-	// JWT token - expires at 1768407133 (2026-01-14)
-	e2eAccessToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoiMWRmM2VmYzctZDEwYi00ZmM2LTkxZmMtMTc5MWUyMGE4NDBiIiwicm9sZSI6InVzZXIiLCJleHAiOjE3Njg0MDcxMzMsImlhdCI6MTc2ODMyMDczM30.pKgB4E-V5Om5VQZU4CGQS82r6eaS0LkD8koUTng_7Y8"
-	testVideoPath  = "/Users/satish/Downloads/fashion_360_video.mp4"
+	e2eGatewayURL = "http://localhost:8000"
+	e2eTestUserID = "1df3efc7-d10b-4fc6-91fc-1791e20a840b"
 )
 
 type E2EInitiateUploadRequest struct {
@@ -75,6 +72,7 @@ func TestE2E_CompleteVideoUploadFlow(t *testing.T) {
 	fmt.Println("========================================")
 
 	// Step 1: Get video file info
+	testVideoPath := e2eVideoPath(t)
 	fileInfo, err := os.Stat(testVideoPath)
 	require.NoError(t, err, "Test video file should exist")
 	fileSize := fileInfo.Size()
@@ -167,7 +165,7 @@ func sendE2EInitiateUpload(t *testing.T, reqBody E2EInitiateUploadRequest) (*E2E
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+e2eAccessToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -238,7 +236,7 @@ func sendE2EConfirmUpload(t *testing.T, reqBody E2EConfirmUploadRequest) (*E2ECo
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+e2eAccessToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -271,7 +269,7 @@ func getVideo(t *testing.T, videoID string) (*E2EGetVideoResponse, error) {
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+e2eAccessToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -314,6 +312,7 @@ func TestE2E_CancelUpload_CompleteFlow(t *testing.T) {
 	// STEP 1: Initiate an upload (to get a video ID)
 	fmt.Println("\n📝 STEP 1: Initiating Upload...")
 
+	testVideoPath := e2eVideoPath(t)
 	fileInfo, err := os.Stat(testVideoPath)
 	require.NoError(t, err, "Test video file should exist")
 	fileSize := fileInfo.Size()
@@ -398,7 +397,7 @@ func sendCancelUploadRequest(t *testing.T, reqBody E2ECancelUploadRequest) (*E2E
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+e2eAccessToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -446,16 +445,14 @@ type E2EConfirmThumbnailUploadRequest struct {
 
 type E2EConfirmThumbnailUploadResponse struct {
 	Video struct {
-		ID               string `json:"id"`
-		UserID           string `json:"userId"`
-		ThumbnailURL     string `json:"thumbnailUrl"`
-		CustomThumbnail  bool   `json:"customThumbnail"`
-		Status           string `json:"status"`
-		CreatedAt        string `json:"createdAt"`
+		ID              string `json:"id"`
+		UserID          string `json:"userId"`
+		ThumbnailURL    string `json:"thumbnailUrl"`
+		CustomThumbnail bool   `json:"customThumbnail"`
+		Status          string `json:"status"`
+		CreatedAt       string `json:"createdAt"`
 	} `json:"video"`
 }
-
-const testThumbnailPath = "/Users/satish/Downloads/download (1).png"
 
 func TestE2E_ThumbnailUpload_CompleteFlow(t *testing.T) {
 	fmt.Println("\n========================================")
@@ -464,6 +461,9 @@ func TestE2E_ThumbnailUpload_CompleteFlow(t *testing.T) {
 
 	// STEP 1: Create a test video first (thumbnail needs a video to attach to)
 	fmt.Println("\n📝 STEP 1: Creating Test Video...")
+
+	testVideoPath := e2eVideoPath(t)
+	testThumbnailPath := e2eThumbnailPath(t)
 
 	fileInfo, err := os.Stat(testVideoPath)
 	require.NoError(t, err, "Test video file should exist")
@@ -576,7 +576,7 @@ func sendInitiateThumbnailUploadRequest(t *testing.T, reqBody E2EInitiateThumbna
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+e2eAccessToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -648,7 +648,7 @@ func sendConfirmThumbnailUploadRequest(t *testing.T, reqBody E2EConfirmThumbnail
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+e2eAccessToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	httpResp, err := client.Do(req)
@@ -701,6 +701,9 @@ func TestE2E_UploadThumbnailDirect_CompleteFlow(t *testing.T) {
 
 	// STEP 1: Create a test video first
 	fmt.Println("\n📝 STEP 1: Creating Test Video...")
+
+	testVideoPath := e2eVideoPath(t)
+	testThumbnailPath := e2eThumbnailPath(t)
 
 	fileInfo, err := os.Stat(testVideoPath)
 	require.NoError(t, err, "Test video file should exist")
@@ -783,7 +786,7 @@ func sendUploadThumbnailDirectRequest(t *testing.T, reqBody E2EUploadThumbnailDi
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+e2eAccessToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	client := &http.Client{Timeout: 30 * time.Second}
 	httpResp, err := client.Do(req)
@@ -841,6 +844,7 @@ func TestE2E_UploadVideoDirect_CompleteFlow(t *testing.T) {
 	// STEP 1: Read video file and encode to base64
 	fmt.Println("\n📹 STEP 1: Reading Video File...")
 
+	testVideoPath := e2eVideoPath(t)
 	videoData, err := os.ReadFile(testVideoPath)
 	require.NoError(t, err, "Failed to read video file")
 
@@ -907,7 +911,7 @@ func sendUploadVideoDirectRequest(t *testing.T, reqBody E2EUploadVideoDirectRequ
 	require.NoError(t, err, "Failed to create request")
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+e2eAccessToken)
+	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
 
 	// Increase timeout for direct upload (uploading 2.4MB as base64)
 	client := &http.Client{Timeout: 120 * time.Second}

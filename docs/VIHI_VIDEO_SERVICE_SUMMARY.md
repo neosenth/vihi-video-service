@@ -1458,15 +1458,14 @@ CREATE TRIGGER trigger_update_sound_count
 ### 1. AWS S3 (or S3-Compatible Storage)
 **Purpose:** Video and thumbnail storage
 
-**Buckets:**
-- `vihi-videos`: Raw and transcoded videos
-- `vihi-thumbnails`: Video thumbnails
-- `vihi-sounds`: Audio tracks
+**Bucket:**
+- `S3_MEDIA_BUCKET`: Single bucket for all media (videos, thumbnails, sounds)
 
 **S3 Key Structure:**
 ```
 videos/
-  {video_id}/
+  {user_id}/
+    {video_id}/
     source/
       original.mp4
     1080p/
@@ -1478,10 +1477,8 @@ videos/
     hls/
       playlist.m3u8
       segment_001.ts
-
-thumbnails/
-  {video_id}/
-    thumbnail.jpg
+    thumbnail/
+      default.jpg
 
 sounds/
   {sound_id}/
@@ -1490,13 +1487,11 @@ sounds/
 
 **Configuration:**
 ```env
-S3_ENDPOINT=               # Leave empty for AWS, set for MinIO
+S3_ENDPOINT=               # Leave empty for AWS, set for MinIO/R2
 S3_REGION=us-east-1
 S3_ACCESS_KEY_ID=
 S3_SECRET_ACCESS_KEY=
-S3_VIDEO_BUCKET=vihi-videos
-S3_THUMBNAIL_BUCKET=vihi-thumbnails
-S3_SOUND_BUCKET=vihi-sounds
+S3_MEDIA_BUCKET=vihi-media
 S3_USE_PATH_STYLE=false   # true for MinIO
 S3_UPLOAD_EXPIRY=15m
 S3_MULTIPART_SIZE=100MB   # Files larger trigger multipart
@@ -1707,9 +1702,7 @@ S3_ENDPOINT=
 S3_REGION=us-east-1
 S3_ACCESS_KEY_ID=
 S3_SECRET_ACCESS_KEY=
-S3_VIDEO_BUCKET=vihi-videos
-S3_THUMBNAIL_BUCKET=vihi-thumbnails
-S3_SOUND_BUCKET=vihi-sounds
+S3_MEDIA_BUCKET=vihi-media
 S3_USE_PATH_STYLE=false
 S3_UPLOAD_EXPIRY=15m
 S3_MULTIPART_SIZE=100MB

@@ -692,12 +692,25 @@ func (s *VideoService) ConfirmThumbnailUpload(ctx context.Context, input Confirm
 
 	// Find the thumbnail file in the expected location
 	s3Bucket := s.s3Client.GetMediaBucket()
-	// Look for any file in the thumbnails directory for this video
-	// In a real implementation, we might track this in the upload session
-	s3Key := fmt.Sprintf("thumbnails/%s/%s/", video.UserID.String(), input.VideoID.String())
+	// Look for the uploaded thumbnail under the video prefix.
+	// We list the narrow prefix to discover the exact object key (extension may vary).
+	prefix := fmt.Sprintf("videos/%s/%s/thumbnail/", video.UserID.String(), input.VideoID.String())
+	keys, err := s.s3Client.ListObjectKeys(ctx, s3Bucket, prefix, 50)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list thumbnail objects: %w", err)
+	}
+	if len(keys) == 0 {
+		return nil, errutil.NewInvalidArgumentError("thumbnail not found in storage")
+	}
 
-	// We'll assume the file was uploaded to the expected location
-	// The media service will handle any processing/optimization
+	// Prefer the conventional default key if present.
+	s3Key := keys[0]
+	for _, k := range keys {
+		if strings.Contains(k, "/thumbnail/default.") {
+			s3Key = k
+			break
+		}
+	}
 
 	// Delete any existing thumbnail
 	existingThumbnail, _ := s.videoFileRepo.GetThumbnail(ctx, input.VideoID)
@@ -777,12 +790,12 @@ func (s *VideoService) UploadThumbnailDirect(ctx context.Context, input UploadTh
 		return nil, errutil.ErrVideoAccessDenied
 	}
 
-	// Upload to S3 - use standardized path with userID
+	// Upload to S3 - store thumbnail under the same video prefix
 	ext := ".jpg"
 	if idx := strings.LastIndex(input.Filename, "."); idx != -1 {
 		ext = input.Filename[idx:]
 	}
-	s3Key := fmt.Sprintf("thumbnails/%s/%s/default%s", video.UserID.String(), video.ID.String(), ext)
+	s3Key := fmt.Sprintf("videos/%s/%s/thumbnail/default%s", video.UserID.String(), video.ID.String(), ext)
 	s3Bucket := s.s3Client.GetMediaBucket()
 
 	reader := bytes.NewReader(input.ThumbnailData)

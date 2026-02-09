@@ -534,7 +534,7 @@ X-User-ID: {{USER_ID}}
     "id": "uuid",
     "status": "VIDEO_STATUS_READY",
     "videoUrl": "https://pub-...r2.dev/videos/...",
-    "thumbnailUrl": "https://pub-...r2.dev/thumbnails/..."
+    "thumbnailUrl": "https://pub-...r2.dev/videos/{userId}/{videoId}/thumbnail/default.jpg"
   }
 }
 ```

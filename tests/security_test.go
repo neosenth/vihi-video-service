@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	secGatewayURL  = "http://localhost:8000"
-	secTestUserID  = "1df3efc7-d10b-4fc6-91fc-1791e20a840b"
+	secGatewayURL = "http://localhost:8000"
+	secTestUserID = "1df3efc7-d10b-4fc6-91fc-1791e20a840b"
 	// Token valid until: 2026-01-11 (24h from issue)
 	secAccessToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoiMWRmM2VmYzctZDEwYi00ZmM2LTkxZmMtMTc5MWUyMGE4NDBiIiwicm9sZSI6InVzZXIiLCJleHAiOjE3NjgxNTYyNjcsImlhdCI6MTc2ODA2OTg2N30.8R9jJ3_4o8In6SOkgBsz8aTziZSnBu4OuSXnTWUlMoU"
 )
@@ -29,12 +29,12 @@ func TestSecurity_SQLInjection_Description(t *testing.T) {
 
 	for _, payload := range sqlInjectionPayloads {
 		req := map[string]interface{}{
-			"filename":    "test.mp4",
-			"file_size":   1000000,
+			"filename":     "test.mp4",
+			"file_size":    1000000,
 			"content_type": "video/mp4",
-			"description": payload,
-			"visibility":  "VIDEO_VISIBILITY_PUBLIC",
-			"hashtags":    []string{"test"},
+			"description":  payload,
+			"visibility":   "VIDEO_VISIBILITY_PUBLIC",
+			"hashtags":     []string{"test"},
 		}
 		jsonData, _ := json.Marshal(req)
 
@@ -67,12 +67,12 @@ func TestSecurity_XSS_Description(t *testing.T) {
 
 	for _, payload := range xssPayloads {
 		req := map[string]interface{}{
-			"filename":    "test.mp4",
-			"file_size":   1000000,
+			"filename":     "test.mp4",
+			"file_size":    1000000,
 			"content_type": "video/mp4",
-			"description": payload,
-			"visibility":  "VIDEO_VISIBILITY_PUBLIC",
-			"hashtags":    []string{"test"},
+			"description":  payload,
+			"visibility":   "VIDEO_VISIBILITY_PUBLIC",
+			"hashtags":     []string{"test"},
 		}
 		jsonData, _ := json.Marshal(req)
 
@@ -103,12 +103,12 @@ func TestSecurity_SpecialCharacters_Hashtags(t *testing.T) {
 	}
 
 	req := map[string]interface{}{
-		"filename":    "test.mp4",
-		"file_size":   1000000,
+		"filename":     "test.mp4",
+		"file_size":    1000000,
 		"content_type": "video/mp4",
-		"description": "Testing special characters",
-		"visibility":  "VIDEO_VISIBILITY_PUBLIC",
-		"hashtags":    specialHashtags,
+		"description":  "Testing special characters",
+		"visibility":   "VIDEO_VISIBILITY_PUBLIC",
+		"hashtags":     specialHashtags,
 	}
 	jsonData, _ := json.Marshal(req)
 
@@ -134,12 +134,12 @@ func TestSecurity_LongDescription(t *testing.T) {
 	longDescription := string(make([]byte, 1048576))
 
 	req := map[string]interface{}{
-		"filename":    "test.mp4",
-		"file_size":   1000000,
+		"filename":     "test.mp4",
+		"file_size":    1000000,
 		"content_type": "video/mp4",
-		"description": longDescription,
-		"visibility":  "VIDEO_VISIBILITY_PUBLIC",
-		"hashtags":    []string{"test"},
+		"description":  longDescription,
+		"visibility":   "VIDEO_VISIBILITY_PUBLIC",
+		"hashtags":     []string{"test"},
 	}
 	jsonData, _ := json.Marshal(req)
 
@@ -170,11 +170,11 @@ func TestSecurity_InvalidAuthToken(t *testing.T) {
 
 	for _, token := range invalidTokens {
 		req := map[string]interface{}{
-			"filename":    "test.mp4",
-			"file_size":   1000000,
+			"filename":     "test.mp4",
+			"file_size":    1000000,
 			"content_type": "video/mp4",
-			"description": "Test",
-			"visibility":  "VIDEO_VISIBILITY_PUBLIC",
+			"description":  "Test",
+			"visibility":   "VIDEO_VISIBILITY_PUBLIC",
 		}
 		jsonData, _ := json.Marshal(req)
 
@@ -282,11 +282,11 @@ func TestSecurity_InvalidUUID(t *testing.T) {
 // Test: Negative File Size
 func TestSecurity_NegativeFileSize(t *testing.T) {
 	req := map[string]interface{}{
-		"filename":    "test.mp4",
-		"file_size":   -1000000,
+		"filename":     "test.mp4",
+		"file_size":    -1000000,
 		"content_type": "video/mp4",
-		"description": "Test negative file size",
-		"visibility":  "VIDEO_VISIBILITY_PUBLIC",
+		"description":  "Test negative file size",
+		"visibility":   "VIDEO_VISIBILITY_PUBLIC",
 	}
 	jsonData, _ := json.Marshal(req)
 
@@ -312,11 +312,11 @@ func TestSecurity_NegativeFileSize(t *testing.T) {
 // Test: Zero File Size
 func TestSecurity_ZeroFileSize(t *testing.T) {
 	req := map[string]interface{}{
-		"filename":    "test.mp4",
-		"file_size":   0,
+		"filename":     "test.mp4",
+		"file_size":    0,
 		"content_type": "video/mp4",
-		"description": "Test zero file size",
-		"visibility":  "VIDEO_VISIBILITY_PUBLIC",
+		"description":  "Test zero file size",
+		"visibility":   "VIDEO_VISIBILITY_PUBLIC",
 	}
 	jsonData, _ := json.Marshal(req)
 
