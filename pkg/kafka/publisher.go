@@ -274,7 +274,7 @@ type ThumbnailUploadedEvent struct {
 
 // PublishThumbnailUploaded publishes a thumbnail uploaded event
 func (p *Publisher) PublishThumbnailUploaded(ctx context.Context, event ThumbnailUploadedEvent) error {
-	event.EventType = "video.thumbnail.uploaded"
+	event.EventType = "thumbnail.upload.completed"
 	event.Timestamp = time.Now().Unix()
 
 	return p.publishToProcessing(ctx, event.VideoID.String(), event)

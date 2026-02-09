@@ -744,7 +744,7 @@ func (s *VideoService) ConfirmThumbnailUpload(ctx context.Context, input Confirm
 	if err := s.kafkaPublisher.PublishThumbnailUploaded(ctx, event); err != nil {
 		slog.Error("Failed to publish Kafka event",
 			"video_id", input.VideoID,
-			"event_type", "video.thumbnail.uploaded",
+			"event_type", "thumbnail.upload.completed",
 			"error", err)
 		// Log but don't fail - thumbnail is already uploaded
 	} else {

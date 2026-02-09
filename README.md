@@ -243,7 +243,7 @@ make docker-build      # Build Docker image
 **`video-processing`**
 - `video.upload.completed` - Video uploaded, ready for processing
 - `video.deleted` - Video deleted, cleanup files
-- `video.thumbnail.uploaded` - Custom thumbnail uploaded
+- `thumbnail.upload.completed` - Custom thumbnail uploaded
 
 **`video-status`**
 - `video.processing.status` - Processing progress updates
