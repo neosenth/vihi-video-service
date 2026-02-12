@@ -20,91 +20,6 @@ const (
 )
 
 // ============================================================================
-// GetUserVideos E2E Test
-// ============================================================================
-
-func TestE2E_GetUserVideos_CompleteFlow(t *testing.T) {
-	fmt.Println("\n========================================")
-	fmt.Println("👤 E2E Test: GetUserVideos - Complete Flow")
-	fmt.Println("========================================")
-
-	// STEP 1: Create multiple videos for the user
-	fmt.Println("\n📝 STEP 1: Creating Multiple Videos for User...")
-
-	videoIDs := make([]string, 0)
-
-	// Create 3 videos
-	video1ID := createCRUDTestVideo(t, "User's first video - fashion content", []string{"fashion", "usertest"})
-	videoIDs = append(videoIDs, video1ID)
-	fmt.Printf("   ✅ Created Video 1: %s\n", video1ID)
-
-	video2ID := createCRUDTestVideo(t, "User's second video - travel vlog", []string{"travel", "usertest"})
-	videoIDs = append(videoIDs, video2ID)
-	fmt.Printf("   ✅ Created Video 2: %s\n", video2ID)
-
-	video3ID := createCRUDTestVideo(t, "User's third video - cooking tutorial", []string{"cooking", "usertest"})
-	videoIDs = append(videoIDs, video3ID)
-	fmt.Printf("   ✅ Created Video 3: %s\n", video3ID)
-
-	// STEP 2: Verify videos exist in database
-	fmt.Println("\n✅ STEP 2: Verifying Videos in Database...")
-
-	for i, videoID := range videoIDs {
-		video, err := getCRUDVideoByID(t, videoID)
-		require.NoError(t, err, "GetVideo should succeed for video %d", i+1)
-		require.NotNil(t, video, "Video should exist")
-		assert.Equal(t, crudTestUserID, video.UserID, "Video should belong to test user")
-
-		fmt.Printf("   ✅ Video %d verified: %s\n", i+1, video.ID)
-	}
-
-	// STEP 3: Get all user videos
-	fmt.Println("\n👤 STEP 3: Retrieving All User Videos...")
-
-	getUserReq := GetUserVideosRequest{
-		UserID: crudTestUserID,
-		Pagination: CRUDPaginationRequest{
-			Page:     1,
-			PageSize: 10,
-		},
-	}
-
-	getUserResp, err := sendGetUserVideosRequest(t, getUserReq)
-	require.NoError(t, err, "GetUserVideos should succeed")
-	require.NotNil(t, getUserResp, "Response should not be nil")
-
-	fmt.Printf("   ✅ User Videos Retrieved:\n")
-	fmt.Printf("      User ID: %s\n", crudTestUserID)
-	fmt.Printf("      Videos Found: %d\n", len(getUserResp.Videos))
-	fmt.Printf("      ℹ️  Note: May include videos from previous test runs\n")
-
-	// Verify all returned videos belong to the user
-	for _, video := range getUserResp.Videos {
-		assert.Equal(t, crudTestUserID, video.UserID, "All videos should belong to user")
-	}
-
-	// STEP 4: Test pagination
-	fmt.Println("\n📄 STEP 4: Testing Pagination...")
-
-	paginatedReq := GetUserVideosRequest{
-		UserID: crudTestUserID,
-		Pagination: CRUDPaginationRequest{
-			Page:     1,
-			PageSize: 2,
-		},
-	}
-
-	paginatedResp, err := sendGetUserVideosRequest(t, paginatedReq)
-	require.NoError(t, err, "Paginated request should succeed")
-	fmt.Printf("   ✅ Page 1 (Size 2): Found %d videos\n", len(paginatedResp.Videos))
-	assert.LessOrEqual(t, len(paginatedResp.Videos), 2, "Should not exceed page size")
-
-	fmt.Println("\n========================================")
-	fmt.Println("✅ E2E GetUserVideos Test Completed!")
-	fmt.Println("========================================")
-}
-
-// ============================================================================
 // UpdateVideo E2E Test
 // ============================================================================
 
@@ -356,16 +271,6 @@ func TestE2E_ListVideos_CompleteFlow(t *testing.T) {
 // Request/Response Types
 // ============================================================================
 
-type GetUserVideosRequest struct {
-	UserID     string                `json:"userId"`
-	Pagination CRUDPaginationRequest `json:"pagination"`
-}
-
-type GetUserVideosResponse struct {
-	Videos     []CRUDVideoSummary     `json:"videos"`
-	Pagination CRUDPaginationResponse `json:"pagination"`
-}
-
 type UpdateVideoRequest struct {
 	ID          string   `json:"id"`
 	Description string   `json:"description"`
@@ -526,39 +431,6 @@ func getCRUDVideoByID(t *testing.T, videoID string) (*CRUDVideoSummary, error) {
 	}
 
 	return &resp.Video, nil
-}
-
-func sendGetUserVideosRequest(t *testing.T, reqBody GetUserVideosRequest) (*GetUserVideosResponse, error) {
-	jsonData, err := json.Marshal(reqBody)
-	require.NoError(t, err, "Failed to marshal request")
-
-	req, err := http.NewRequest("POST", crudGatewayURL+"/video.v1.VideoService/GetUserVideos",
-		bytes.NewBuffer(jsonData))
-	require.NoError(t, err, "Failed to create request")
-
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+e2eAccessToken(t))
-
-	client := &http.Client{Timeout: 10 * time.Second}
-	httpResp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer httpResp.Body.Close()
-
-	body, _ := io.ReadAll(httpResp.Body)
-
-	if httpResp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("request failed with status %d: %s", httpResp.StatusCode, string(body))
-	}
-
-	var resp GetUserVideosResponse
-	err = json.Unmarshal(body, &resp)
-	if err != nil {
-		return nil, fmt.Errorf("failed to unmarshal response: %v", err)
-	}
-
-	return &resp, nil
 }
 
 func sendUpdateVideoRequest(t *testing.T, reqBody UpdateVideoRequest) (*UpdateVideoResponse, error) {

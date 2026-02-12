@@ -16,12 +16,14 @@ import (
 // InternalVideoServiceHandler implements the InternalVideoService RPC handlers
 type InternalVideoServiceHandler struct {
 	videoService *service.VideoService
+	cdnDomain    string
 }
 
 // NewInternalVideoServiceHandler creates a new internal video service handler
 func NewInternalVideoServiceHandler(videoService *service.VideoService) *InternalVideoServiceHandler {
 	return &InternalVideoServiceHandler{
 		videoService: videoService,
+		cdnDomain:    videoService.GetMediaCDNDomain(),
 	}
 }
 
@@ -165,5 +167,104 @@ func (h *InternalVideoServiceHandler) BatchAddVideoFiles(
 	return connect.NewResponse(&videov1.BatchAddVideoFilesResponse{
 		Success:    true,
 		FilesAdded: int32(filesAdded),
+	}), nil
+}
+
+// GetUserVideos (internal) - called by feed service for GetCreatorFeed. When requesting_user_id equals user_id (owner), returns all visibilities (including processing/draft).
+func (h *InternalVideoServiceHandler) GetUserVideos(
+	ctx context.Context,
+	req *connect.Request[videov1.GetUserVideosRequest],
+) (*connect.Response[videov1.GetUserVideosResponse], error) {
+	userID, err := uuid.Parse(req.Msg.GetUserId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid user_id")
+	}
+	var visibility *string
+	if req.Msg.Visibility != nil {
+		v := visibilityToString(*req.Msg.Visibility)
+		visibility = &v
+	}
+	limit, offset := paginationFromRequest(req.Msg.GetPagination())
+	var requestingUserID *uuid.UUID
+	if rid := req.Msg.GetRequestingUserId(); rid != "" {
+		if reqID, err := uuid.Parse(rid); err == nil && reqID == userID {
+			requestingUserID = &userID
+		}
+	}
+	videos, total, err := h.videoService.ListUserVideos(ctx, userID, requestingUserID, visibility, limit, offset)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+	return connect.NewResponse(&videov1.GetUserVideosResponse{
+		Videos:     videosToProto(videos, h.cdnDomain),
+		Pagination: paginationResponse(limit, offset, total),
+	}), nil
+}
+
+// GetVideosByHashtag (internal) - called by feed/search services
+func (h *InternalVideoServiceHandler) GetVideosByHashtag(
+	ctx context.Context,
+	req *connect.Request[videov1.GetVideosByHashtagRequest],
+) (*connect.Response[videov1.GetVideosByHashtagResponse], error) {
+	limit, offset := paginationFromRequest(req.Msg.GetPagination())
+	videos, total, err := h.videoService.GetVideosByHashtag(ctx, req.Msg.GetHashtag(), limit, offset)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+	return connect.NewResponse(&videov1.GetVideosByHashtagResponse{
+		Videos:      videosToProto(videos, h.cdnDomain),
+		Pagination:  paginationResponse(limit, offset, total),
+		TotalVideos: total,
+	}), nil
+}
+
+// GetVideosByLocation (internal)
+func (h *InternalVideoServiceHandler) GetVideosByLocation(
+	ctx context.Context,
+	req *connect.Request[videov1.GetVideosByLocationRequest],
+) (*connect.Response[videov1.GetVideosByLocationResponse], error) {
+	limit, offset := paginationFromRequest(req.Msg.GetPagination())
+	videos, total, err := h.videoService.GetVideosByLocation(ctx,
+		req.Msg.GetLatitude(), req.Msg.GetLongitude(), req.Msg.GetRadiusKm(), limit, offset)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+	return connect.NewResponse(&videov1.GetVideosByLocationResponse{
+		Videos:     videosToProto(videos, h.cdnDomain),
+		Pagination: paginationResponse(limit, offset, total),
+	}), nil
+}
+
+// SearchVideos (internal)
+func (h *InternalVideoServiceHandler) SearchVideos(
+	ctx context.Context,
+	req *connect.Request[videov1.SearchVideosRequest],
+) (*connect.Response[videov1.SearchVideosResponse], error) {
+	limit, offset := paginationFromRequest(req.Msg.GetPagination())
+	videos, total, err := h.videoService.SearchVideos(ctx, req.Msg.GetQuery(), limit, offset)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+	return connect.NewResponse(&videov1.SearchVideosResponse{
+		Videos:     videosToProto(videos, h.cdnDomain),
+		Pagination: paginationResponse(limit, offset, total),
+	}), nil
+}
+
+// SearchHashtags (internal)
+func (h *InternalVideoServiceHandler) SearchHashtags(
+	ctx context.Context,
+	req *connect.Request[videov1.SearchHashtagsRequest],
+) (*connect.Response[videov1.SearchHashtagsResponse], error) {
+	limit := int(req.Msg.GetLimit())
+	if limit <= 0 {
+		limit = 20
+	}
+	hashtags, err := h.videoService.SearchHashtags(ctx, req.Msg.GetQuery(), limit)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+	return connect.NewResponse(&videov1.SearchHashtagsResponse{
+		Hashtags: hashtagsToProto(hashtags),
 	}), nil
 }

@@ -465,37 +465,12 @@ func (h *VideoServiceHandler) DeleteVideo(
 	}), nil
 }
 
-// GetUserVideos retrieves videos for a specific user
+// GetUserVideos stub: use feed.v1.FeedService/GetCreatorFeed or video.v1.InternalVideoService/GetUserVideos (internal callers).
 func (h *VideoServiceHandler) GetUserVideos(
 	ctx context.Context,
 	req *connect.Request[videov1.GetUserVideosRequest],
 ) (*connect.Response[videov1.GetUserVideosResponse], error) {
-	userID, err := uuid.Parse(req.Msg.GetUserId())
-	if err != nil {
-		return nil, errutil.NewInvalidArgumentError("invalid user_id")
-	}
-
-	requestingUserID := optionalUserIDFromContext(ctx)
-
-	var visibility *string
-	if req.Msg.Visibility != nil {
-		v := visibilityToString(*req.Msg.Visibility)
-		visibility = &v
-	}
-
-	limit, offset := paginationFromRequest(req.Msg.GetPagination())
-
-	videos, total, err := h.videoService.ListUserVideos(ctx, userID, requestingUserID, visibility, limit, offset)
-	if err != nil {
-		return nil, errutil.ToConnectError(err)
-	}
-
-	resp := &videov1.GetUserVideosResponse{
-		Videos:     videosToProto(videos, h.cdnDomain),
-		Pagination: paginationResponse(limit, offset, total),
-	}
-
-	return connect.NewResponse(resp), nil
+	return nil, connect.NewError(connect.CodeUnimplemented, fmt.Errorf("use feed.v1.FeedService/GetCreatorFeed or video.v1.InternalVideoService/GetUserVideos"))
 }
 
 // ListVideos lists public videos
@@ -518,72 +493,19 @@ func (h *VideoServiceHandler) ListVideos(
 	return connect.NewResponse(resp), nil
 }
 
-// GetVideosByHashtag retrieves videos with a specific hashtag
-func (h *VideoServiceHandler) GetVideosByHashtag(
-	ctx context.Context,
-	req *connect.Request[videov1.GetVideosByHashtagRequest],
-) (*connect.Response[videov1.GetVideosByHashtagResponse], error) {
-	limit, offset := paginationFromRequest(req.Msg.GetPagination())
-
-	videos, total, err := h.videoService.GetVideosByHashtag(ctx, req.Msg.GetHashtag(), limit, offset)
-	if err != nil {
-		return nil, errutil.ToConnectError(err)
-	}
-
-	resp := &videov1.GetVideosByHashtagResponse{
-		Videos:      videosToProto(videos, h.cdnDomain),
-		Pagination:  paginationResponse(limit, offset, total),
-		TotalVideos: total,
-	}
-
-	return connect.NewResponse(resp), nil
+// GetVideosByHashtag, GetVideosByLocation, SearchVideos, SearchHashtags: moved to InternalVideoService.
+// Stubs for backward compatibility with current vihi-gen-go until it is regenerated from proto.
+func (h *VideoServiceHandler) GetVideosByHashtag(context.Context, *connect.Request[videov1.GetVideosByHashtagRequest]) (*connect.Response[videov1.GetVideosByHashtagResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, fmt.Errorf("use feed.v1.FeedService/GetVideosByHashtag or video.v1.InternalVideoService/GetVideosByHashtag"))
 }
-
-// GetVideosByLocation retrieves videos near a location
-func (h *VideoServiceHandler) GetVideosByLocation(
-	ctx context.Context,
-	req *connect.Request[videov1.GetVideosByLocationRequest],
-) (*connect.Response[videov1.GetVideosByLocationResponse], error) {
-	limit, offset := paginationFromRequest(req.Msg.GetPagination())
-
-	videos, total, err := h.videoService.GetVideosByLocation(
-		ctx,
-		req.Msg.GetLatitude(),
-		req.Msg.GetLongitude(),
-		req.Msg.GetRadiusKm(),
-		limit,
-		offset,
-	)
-	if err != nil {
-		return nil, errutil.ToConnectError(err)
-	}
-
-	resp := &videov1.GetVideosByLocationResponse{
-		Videos:     videosToProto(videos, h.cdnDomain),
-		Pagination: paginationResponse(limit, offset, total),
-	}
-
-	return connect.NewResponse(resp), nil
+func (h *VideoServiceHandler) GetVideosByLocation(context.Context, *connect.Request[videov1.GetVideosByLocationRequest]) (*connect.Response[videov1.GetVideosByLocationResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, fmt.Errorf("use feed.v1.FeedService/GetVideosByLocation or video.v1.InternalVideoService/GetVideosByLocation"))
 }
-
-// SearchVideos searches videos
-func (h *VideoServiceHandler) SearchVideos(
-	ctx context.Context,
-	req *connect.Request[videov1.SearchVideosRequest],
-) (*connect.Response[videov1.SearchVideosResponse], error) {
-	limit, offset := paginationFromRequest(req.Msg.GetPagination())
-
-	videos, total, err := h.videoService.SearchVideos(ctx, req.Msg.GetQuery(), limit, offset)
-	if err != nil {
-		return nil, errutil.ToConnectError(err)
-	}
-
-	resp := &videov1.SearchVideosResponse{
-		Videos:     videosToProto(videos, h.cdnDomain),
-		Pagination: paginationResponse(limit, offset, total),
-	}
-
-	return connect.NewResponse(resp), nil
+func (h *VideoServiceHandler) SearchVideos(context.Context, *connect.Request[videov1.SearchVideosRequest]) (*connect.Response[videov1.SearchVideosResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, fmt.Errorf("use feed.v1.FeedService/SearchVideos or video.v1.InternalVideoService/SearchVideos"))
+}
+func (h *VideoServiceHandler) SearchHashtags(context.Context, *connect.Request[videov1.SearchHashtagsRequest]) (*connect.Response[videov1.SearchHashtagsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, fmt.Errorf("use feed.v1.FeedService/SearchHashtags or video.v1.InternalVideoService/SearchHashtags"))
 }
 
 // GetSound retrieves a sound by ID
@@ -666,28 +588,6 @@ func (h *VideoServiceHandler) SearchSounds(
 	resp := &videov1.SearchSoundsResponse{
 		Sounds:     soundsToProto(sounds),
 		Pagination: paginationResponse(limit, offset, total),
-	}
-
-	return connect.NewResponse(resp), nil
-}
-
-// SearchHashtags searches hashtags
-func (h *VideoServiceHandler) SearchHashtags(
-	ctx context.Context,
-	req *connect.Request[videov1.SearchHashtagsRequest],
-) (*connect.Response[videov1.SearchHashtagsResponse], error) {
-	limit := int(req.Msg.GetLimit())
-	if limit <= 0 {
-		limit = 20
-	}
-
-	hashtags, err := h.videoService.SearchHashtags(ctx, req.Msg.GetQuery(), limit)
-	if err != nil {
-		return nil, errutil.ToConnectError(err)
-	}
-
-	resp := &videov1.SearchHashtagsResponse{
-		Hashtags: hashtagsToProto(hashtags),
 	}
 
 	return connect.NewResponse(resp), nil
@@ -781,62 +681,6 @@ func (h *VideoServiceHandler) GetPlaybackURLs(
 	return connect.NewResponse(resp), nil
 }
 
-// GetVideoStats retrieves video stats
-func (h *VideoServiceHandler) GetVideoStats(
-	ctx context.Context,
-	req *connect.Request[videov1.GetVideoStatsRequest],
-) (*connect.Response[videov1.GetVideoStatsResponse], error) {
-	videoID, err := uuid.Parse(req.Msg.GetId())
-	if err != nil {
-		return nil, errutil.NewInvalidArgumentError("invalid video id")
-	}
-
-	userID := optionalUserIDFromContext(ctx)
-
-	video, err := h.videoService.GetVideoByID(ctx, videoID, userID)
-	if err != nil {
-		return nil, errutil.ToConnectError(err)
-	}
-
-	resp := &videov1.GetVideoStatsResponse{
-		ViewCount:    video.ViewCount,
-		LikeCount:    video.LikeCount,
-		CommentCount: video.CommentCount,
-		ShareCount:   video.ShareCount,
-		SaveCount:    video.SaveCount,
-	}
-
-	return connect.NewResponse(resp), nil
-}
-
-// IncrementViewCount increments the view count
-func (h *VideoServiceHandler) IncrementViewCount(
-	ctx context.Context,
-	req *connect.Request[videov1.IncrementViewCountRequest],
-) (*connect.Response[videov1.IncrementViewCountResponse], error) {
-	videoID, err := uuid.Parse(req.Msg.GetVideoId())
-	if err != nil {
-		return nil, errutil.NewInvalidArgumentError("invalid video_id")
-	}
-
-	var viewerID *uuid.UUID
-	if req.Msg.GetViewerId() != "" {
-		id, err := uuid.Parse(req.Msg.GetViewerId())
-		if err == nil {
-			viewerID = &id
-		}
-	}
-
-	count, err := h.videoService.IncrementViewCount(ctx, videoID, viewerID)
-	if err != nil {
-		return nil, errutil.ToConnectError(err)
-	}
-
-	return connect.NewResponse(&videov1.IncrementViewCountResponse{
-		ViewCount: count,
-	}), nil
-}
-
 // Helper functions for proto conversion
 
 func videoToProto(v *models.Video, cdnDomain string) *videov1.Video {
@@ -844,19 +688,15 @@ func videoToProto(v *models.Video, cdnDomain string) *videov1.Video {
 		return nil
 	}
 
+	// Engagement stats (view_count, like_count, etc.) moved to interaction service; not set on Video proto.
 	proto := &videov1.Video{
-		Id:           v.ID.String(),
-		UserId:       v.UserID.String(),
-		Status:       statusToProto(v.Status),
-		Visibility:   visibilityToProto(v.Visibility),
-		ViewCount:    v.ViewCount,
-		LikeCount:    v.LikeCount,
-		CommentCount: v.CommentCount,
-		ShareCount:   v.ShareCount,
-		SaveCount:    v.SaveCount,
-		CreatedAt:    v.CreatedAt.Unix(),
-		Hashtags:     v.Hashtags,
-		Mentions:     v.Mentions,
+		Id:         v.ID.String(),
+		UserId:     v.UserID.String(),
+		Status:     statusToProto(v.Status),
+		Visibility: visibilityToProto(v.Visibility),
+		CreatedAt:  v.CreatedAt.Unix(),
+		Hashtags:   v.Hashtags,
+		Mentions:   v.Mentions,
 	}
 
 	// Add metadata_json if metadata is present
