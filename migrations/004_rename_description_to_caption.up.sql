@@ -6,9 +6,10 @@ DROP INDEX IF EXISTS idx_videos_description_search;
 DROP INDEX IF EXISTS idx_videos_description_trgm;
 
 -- 2. Drop materialized view and its indexes (view references videos.description)
-DROP INDEX IF EXISTS idx_video_search_index_fts ON video_search_index;
-DROP INDEX IF EXISTS idx_video_search_index_id ON video_search_index;
-DROP INDEX IF EXISTS idx_video_search_index_status_visibility ON video_search_index;
+-- In PostgreSQL, DROP INDEX does not use ON clause; index name is sufficient.
+DROP INDEX IF EXISTS idx_video_search_index_fts;
+DROP INDEX IF EXISTS idx_video_search_index_id;
+DROP INDEX IF EXISTS idx_video_search_index_status_visibility;
 DROP MATERIALIZED VIEW IF EXISTS video_search_index;
 
 -- 3. Rename column

@@ -3,9 +3,9 @@
 DROP INDEX IF EXISTS idx_videos_caption_search;
 DROP INDEX IF EXISTS idx_videos_caption_trgm;
 
-DROP INDEX IF EXISTS idx_video_search_index_fts ON video_search_index;
-DROP INDEX IF EXISTS idx_video_search_index_id ON video_search_index;
-DROP INDEX IF EXISTS idx_video_search_index_status_visibility ON video_search_index;
+DROP INDEX IF EXISTS idx_video_search_index_fts;
+DROP INDEX IF EXISTS idx_video_search_index_id;
+DROP INDEX IF EXISTS idx_video_search_index_status_visibility;
 DROP MATERIALIZED VIEW IF EXISTS video_search_index;
 
 ALTER TABLE videos RENAME COLUMN caption TO description;
