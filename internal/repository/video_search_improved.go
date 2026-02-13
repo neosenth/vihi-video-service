@@ -88,7 +88,7 @@ func (r *VideoRepository) SearchByDescriptionWithHashtags(ctx context.Context, q
 		LEFT JOIN hashtags h ON vh.hashtag_id = h.id
 		WHERE v.visibility = $1 AND v.status = $2 AND v.deleted_at IS NULL
 		AND (
-			to_tsvector('english', COALESCE(v.description, '')) @@ to_tsquery('english', $3)
+			to_tsvector('english', COALESCE(v.caption, '')) @@ to_tsquery('english', $3)
 			OR to_tsvector('english', COALESCE(h.name, '')) @@ to_tsquery('english', $3)
 		)
 	`
@@ -104,14 +104,14 @@ func (r *VideoRepository) SearchByDescriptionWithHashtags(ctx context.Context, q
 		LEFT JOIN hashtags h ON vh.hashtag_id = h.id
 		WHERE v.visibility = $1 AND v.status = $2 AND v.deleted_at IS NULL
 		AND (
-			to_tsvector('english', COALESCE(v.description, '')) @@ to_tsquery('english', $3)
+			to_tsvector('english', COALESCE(v.caption, '')) @@ to_tsquery('english', $3)
 			OR to_tsvector('english', COALESCE(h.name, '')) @@ to_tsquery('english', $3)
 		)
 		ORDER BY 
 			-- Boost if hashtag matches (more relevant)
 			CASE WHEN to_tsvector('english', COALESCE(h.name, '')) @@ to_tsquery('english', $3) THEN 0 ELSE 1 END,
 			-- Text relevance
-			ts_rank(to_tsvector('english', COALESCE(v.description, '')), to_tsquery('english', $3)) DESC,
+			ts_rank(to_tsvector('english', COALESCE(v.caption, '')), to_tsquery('english', $3)) DESC,
 			-- Engagement
 			v.view_count DESC,
 			-- Recency

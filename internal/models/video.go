@@ -29,7 +29,7 @@ const (
 type Video struct {
 	ID           uuid.UUID  `db:"id"`
 	UserID       uuid.UUID  `db:"user_id"`
-	Description  *string    `db:"description"`
+	Caption      *string    `db:"caption"`   // User-facing video text (formerly description)
 	Status       string     `db:"status"`
 	Visibility   string     `db:"visibility"`
 	DurationMs   *int32     `db:"duration_ms"`

@@ -43,7 +43,7 @@ func TestE2E_UpdateVideo_CompleteFlow(t *testing.T) {
 
 	fmt.Printf("   ✅ Original Video:\n")
 	fmt.Printf("      ID: %s\n", originalVideo.ID)
-	fmt.Printf("      Description: %s\n", originalVideo.Description)
+	fmt.Printf("      Caption: %s\n", originalVideo.Caption)
 	fmt.Printf("      Hashtags: %v\n", originalVideo.Hashtags)
 	fmt.Printf("      Visibility: %s\n", originalVideo.Visibility)
 
@@ -51,10 +51,10 @@ func TestE2E_UpdateVideo_CompleteFlow(t *testing.T) {
 	fmt.Println("\n✏️  STEP 3: Updating Video...")
 
 	updateReq := UpdateVideoRequest{
-		ID:          videoID,
-		Description: "Updated description after modification",
-		Hashtags:    []string{"updated", "modified", "newhashtag"},
-		Visibility:  "public",
+		ID:         videoID,
+		Caption:    "Updated description after modification",
+		Hashtags:   []string{"updated", "modified", "newhashtag"},
+		Visibility: "public",
 	}
 
 	updateResp, err := sendUpdateVideoRequest(t, updateReq)
@@ -72,11 +72,11 @@ func TestE2E_UpdateVideo_CompleteFlow(t *testing.T) {
 
 	fmt.Printf("   ✅ Updated Video:\n")
 	fmt.Printf("      ID: %s\n", updatedVideo.ID)
-	fmt.Printf("      Description: %s\n", updatedVideo.Description)
+	fmt.Printf("      Caption: %s\n", updatedVideo.Caption)
 	fmt.Printf("      Hashtags: %v\n", updatedVideo.Hashtags)
 
 	// Assertions
-	assert.Equal(t, "Updated description after modification", updatedVideo.Description, "Description should be updated")
+	assert.Equal(t, "Updated description after modification", updatedVideo.Caption, "Caption should be updated")
 	assert.Contains(t, updatedVideo.Hashtags, "updated", "Should contain new hashtag")
 	assert.Contains(t, updatedVideo.Hashtags, "modified", "Should contain new hashtag")
 	assert.NotContains(t, updatedVideo.Hashtags, "original", "Should not contain old hashtag")
@@ -272,10 +272,10 @@ func TestE2E_ListVideos_CompleteFlow(t *testing.T) {
 // ============================================================================
 
 type UpdateVideoRequest struct {
-	ID          string   `json:"id"`
-	Description string   `json:"description"`
-	Hashtags    []string `json:"hashtags"`
-	Visibility  string   `json:"visibility"`
+	ID         string   `json:"id"`
+	Caption    string   `json:"caption"`
+	Hashtags   []string `json:"hashtags"`
+	Visibility string   `json:"visibility"`
 }
 
 type UpdateVideoResponse struct {
@@ -302,13 +302,13 @@ type ListVideosResponse struct {
 }
 
 type CRUDVideoSummary struct {
-	ID          string   `json:"id"`
-	UserID      string   `json:"userId"`
-	Description string   `json:"description"`
-	Status      string   `json:"status"`
-	Visibility  string   `json:"visibility"`
-	Hashtags    []string `json:"hashtags"`
-	CreatedAt   string   `json:"createdAt"`
+	ID         string   `json:"id"`
+	UserID     string   `json:"userId"`
+	Caption    string   `json:"caption"`
+	Status     string   `json:"status"`
+	Visibility string   `json:"visibility"`
+	Hashtags   []string `json:"hashtags"`
+	CreatedAt  string   `json:"createdAt"`
 }
 
 type CRUDPaginationRequest struct {
@@ -337,12 +337,12 @@ func createCRUDTestVideo(t *testing.T, description string, hashtags []string) st
 
 	// Step 1: Initiate Upload
 	initiateReq := map[string]interface{}{
-		"filename":     "crud_test_video.mp4",
-		"file_size":    fileSize,
+		"filename":    "crud_test_video.mp4",
+		"file_size":   fileSize,
 		"content_type": "video/mp4",
-		"description":  description,
-		"visibility":   "public",
-		"hashtags":     hashtags,
+		"caption":     description,
+		"visibility":  "public",
+		"hashtags":    hashtags,
 	}
 
 	jsonData, _ := json.Marshal(initiateReq)

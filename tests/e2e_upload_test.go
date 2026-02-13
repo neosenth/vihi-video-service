@@ -24,7 +24,7 @@ type E2EInitiateUploadRequest struct {
 	Filename    string   `json:"filename"`
 	FileSize    int64    `json:"file_size"`
 	ContentType string   `json:"content_type"`
-	Description string   `json:"description"`
+	Caption     string   `json:"caption"`
 	Visibility  string   `json:"visibility"`
 	Hashtags    []string `json:"hashtags"`
 	Mentions    []string `json:"mentions"`
@@ -47,7 +47,7 @@ type E2EConfirmUploadResponse struct {
 	Video struct {
 		ID          string `json:"id"`
 		UserID      string `json:"userId"`
-		Description string `json:"description"`
+		Caption string `json:"caption"`
 		Status      string `json:"status"`
 		Visibility  string `json:"visibility"`
 		CreatedAt   string `json:"createdAt"`
@@ -59,7 +59,7 @@ type E2EGetVideoResponse struct {
 	Video struct {
 		ID          string `json:"id"`
 		UserID      string `json:"userId"`
-		Description string `json:"description"`
+		Caption string `json:"caption"`
 		Status      string `json:"status"`
 		Visibility  string `json:"visibility"`
 		CreatedAt   string `json:"createdAt"`
@@ -86,7 +86,7 @@ func TestE2E_CompleteVideoUploadFlow(t *testing.T) {
 		Filename:    "fashion_360_video.mp4",
 		FileSize:    fileSize,
 		ContentType: "video/mp4",
-		Description: "E2E Test - Fashion 360 Video Upload",
+		Caption: "E2E Test - Fashion 360 Video Upload",
 		Visibility:  "VIDEO_VISIBILITY_PUBLIC",
 		Hashtags:    []string{"fashion", "360video", "e2etest"},
 		Mentions:    []string{},
@@ -143,7 +143,7 @@ func TestE2E_CompleteVideoUploadFlow(t *testing.T) {
 	fmt.Printf("✅ Video Retrieved\n")
 	fmt.Printf("   Video ID: %s\n", videoResp.Video.ID)
 	fmt.Printf("   Status: %s\n", videoResp.Video.Status)
-	fmt.Printf("   Description: %s\n", videoResp.Video.Description)
+	fmt.Printf("   Caption: %s\n", videoResp.Video.Caption)
 	fmt.Printf("   Created At: %s\n\n", videoResp.Video.CreatedAt)
 
 	// Assertions
@@ -321,7 +321,7 @@ func TestE2E_CancelUpload_CompleteFlow(t *testing.T) {
 		Filename:    "cancel_test_video.mp4",
 		FileSize:    fileSize,
 		ContentType: "video/mp4",
-		Description: "E2E Test - Video to be cancelled",
+		Caption: "E2E Test - Video to be cancelled",
 		Visibility:  "public",
 		Hashtags:    []string{"canceltest", "pending"},
 	}
@@ -473,7 +473,7 @@ func TestE2E_ThumbnailUpload_CompleteFlow(t *testing.T) {
 		Filename:    "thumbnail_test_video.mp4",
 		FileSize:    fileSize,
 		ContentType: "video/mp4",
-		Description: "E2E Test - Video for thumbnail upload test",
+		Caption: "E2E Test - Video for thumbnail upload test",
 		Visibility:  "public",
 		Hashtags:    []string{"thumbnailtest"},
 	}
@@ -713,7 +713,7 @@ func TestE2E_UploadThumbnailDirect_CompleteFlow(t *testing.T) {
 		Filename:    "direct_thumbnail_test_video.mp4",
 		FileSize:    fileSize,
 		ContentType: "video/mp4",
-		Description: "E2E Test - Video for direct thumbnail upload test",
+		Caption: "E2E Test - Video for direct thumbnail upload test",
 		Visibility:  "public",
 		Hashtags:    []string{"directthumbtest"},
 	}
@@ -818,7 +818,7 @@ type E2EUploadVideoDirectRequest struct {
 	VideoData   string   `json:"videoData"` // base64 encoded
 	Filename    string   `json:"filename"`
 	ContentType string   `json:"contentType"`
-	Description string   `json:"description"`
+	Caption     string   `json:"caption"`
 	Visibility  string   `json:"visibility"`
 	Hashtags    []string `json:"hashtags"`
 	Mentions    []string `json:"mentions"`
@@ -828,7 +828,7 @@ type E2EUploadVideoDirectResponse struct {
 	Video struct {
 		ID          string `json:"id"`
 		UserID      string `json:"userId"`
-		Description string `json:"description"`
+		Caption string `json:"caption"`
 		Status      string `json:"status"`
 		Visibility  string `json:"visibility"`
 		CreatedAt   string `json:"createdAt"`
@@ -861,7 +861,7 @@ func TestE2E_UploadVideoDirect_CompleteFlow(t *testing.T) {
 		VideoData:   videoBase64,
 		Filename:    "direct_upload_video.mp4",
 		ContentType: "video/mp4",
-		Description: "E2E Test - Direct video upload test",
+		Caption: "E2E Test - Direct video upload test",
 		Visibility:  "public",
 		Hashtags:    []string{"directupload", "e2etest"},
 		Mentions:    []string{},
@@ -874,7 +874,7 @@ func TestE2E_UploadVideoDirect_CompleteFlow(t *testing.T) {
 	videoID := directResp.Video.ID
 	fmt.Printf("   ✅ Video Uploaded Directly\n")
 	fmt.Printf("   🆔 Video ID: %s\n", videoID)
-	fmt.Printf("   📝 Description: %s\n", directResp.Video.Description)
+	fmt.Printf("   📝 Caption: %s\n", directResp.Video.Caption)
 	fmt.Printf("   📊 Status: %s\n", directResp.Video.Status)
 	fmt.Printf("   🔧 Processing Job ID: %s\n", directResp.ProcessingJobID)
 
@@ -888,13 +888,13 @@ func TestE2E_UploadVideoDirect_CompleteFlow(t *testing.T) {
 	fmt.Printf("   ✅ Video Retrieved:\n")
 	fmt.Printf("      ID: %s\n", videoResp.Video.ID)
 	fmt.Printf("      Status: %s\n", videoResp.Video.Status)
-	fmt.Printf("      Description: %s\n", videoResp.Video.Description)
+	fmt.Printf("      Caption: %s\n", videoResp.Video.Caption)
 	fmt.Printf("      User ID: %s\n", videoResp.Video.UserID)
 
 	// Assertions
 	assert.Equal(t, videoID, videoResp.Video.ID, "Video ID should match")
 	assert.Equal(t, e2eTestUserID, videoResp.Video.UserID, "User ID should match")
-	assert.Equal(t, "E2E Test - Direct video upload test", videoResp.Video.Description, "Description should match")
+	assert.Equal(t, "E2E Test - Direct video upload test", videoResp.Video.Caption, "Caption should match")
 	assert.NotEmpty(t, directResp.ProcessingJobID, "Processing job ID should be set")
 
 	fmt.Println("\n========================================")

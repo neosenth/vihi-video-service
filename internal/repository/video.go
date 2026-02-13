@@ -24,13 +24,13 @@ func NewVideoRepository(db *sqlx.DB) *VideoRepository {
 	return &VideoRepository{db: db}
 }
 
-const videoSelectColumns = "id, user_id, description, status, visibility, duration_ms, sound_id, sound_start_ms, location_lat, location_lng, place_name, place_id, view_count, like_count, comment_count, share_count, save_count, metadata, content_hash, published_at, created_at, updated_at, deleted_at"
+const videoSelectColumns = "id, user_id, caption, status, visibility, duration_ms, sound_id, sound_start_ms, location_lat, location_lng, place_name, place_id, view_count, like_count, comment_count, share_count, save_count, metadata, content_hash, published_at, created_at, updated_at, deleted_at"
 
 // Create inserts a new video into the database
 func (r *VideoRepository) Create(ctx context.Context, video *models.Video) error {
 	query := `
 		INSERT INTO videos (
-			id, user_id, description, status, visibility, duration_ms,
+			id, user_id, caption, status, visibility, duration_ms,
 			sound_id, sound_start_ms, location_lat, location_lng, place_name, place_id,
 			metadata, content_hash, created_at, updated_at
 		) VALUES (
@@ -46,7 +46,7 @@ func (r *VideoRepository) Create(ctx context.Context, video *models.Video) error
 	video.UpdatedAt = now
 
 	_, err := r.db.ExecContext(ctx, query,
-		video.ID, video.UserID, video.Description, video.Status, video.Visibility, video.DurationMs,
+		video.ID, video.UserID, video.Caption, video.Status, video.Visibility, video.DurationMs,
 		video.SoundID, video.SoundStartMs, video.LocationLat, video.LocationLng, video.PlaceName, video.PlaceID,
 		video.Metadata, video.ContentHash, video.CreatedAt, video.UpdatedAt,
 	)
@@ -76,7 +76,7 @@ func (r *VideoRepository) GetByID(ctx context.Context, id uuid.UUID) (*models.Vi
 func (r *VideoRepository) Update(ctx context.Context, video *models.Video) error {
 	query := `
 		UPDATE videos SET
-			description = $2,
+			caption = $2,
 			status = $3,
 			visibility = $4,
 			duration_ms = $5,
@@ -101,7 +101,7 @@ func (r *VideoRepository) Update(ctx context.Context, video *models.Video) error
 	video.UpdatedAt = time.Now()
 
 	_, err := r.db.ExecContext(ctx, query,
-		video.ID, video.Description, video.Status, video.Visibility, video.DurationMs,
+		video.ID, video.Caption, video.Status, video.Visibility, video.DurationMs,
 		video.SoundID, video.SoundStartMs, video.LocationLat, video.LocationLng, video.PlaceName, video.PlaceID,
 		video.ViewCount, video.LikeCount, video.CommentCount, video.ShareCount, video.SaveCount,
 		video.Metadata, video.ContentHash, video.PublishedAt, video.UpdatedAt,
@@ -275,7 +275,7 @@ func (r *VideoRepository) SearchByDescription(ctx context.Context, query string,
 	countSQL := `
 		SELECT COUNT(*) FROM videos 
 		WHERE visibility = $1 AND status = $2 
-		AND to_tsvector('english', COALESCE(description, '')) @@ to_tsquery('english', $3)
+		AND to_tsvector('english', COALESCE(caption, '')) @@ to_tsquery('english', $3)
 	`
 	var total int64
 	if err := r.db.GetContext(ctx, &total, countSQL, models.VideoVisibilityPublic, models.VideoStatusReady, searchQuery); err != nil {
@@ -286,7 +286,7 @@ func (r *VideoRepository) SearchByDescription(ctx context.Context, query string,
 	sql := fmt.Sprintf(`
 		SELECT %s FROM videos 
 		WHERE visibility = $1 AND status = $2 
-		AND to_tsvector('english', COALESCE(description, '')) @@ to_tsquery('english', $3)
+		AND to_tsvector('english', COALESCE(caption, '')) @@ to_tsquery('english', $3)
 		ORDER BY published_at DESC
 		LIMIT $4 OFFSET $5
 	`, videoSelectColumns)

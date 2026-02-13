@@ -101,7 +101,7 @@ type IncrementViewCountResponse struct {
 type StatsVideoSummary struct {
 	ID           string   `json:"id"`
 	UserID       string   `json:"userId"`
-	Description  string   `json:"description"`
+	Caption      string   `json:"caption"`
 	Status       string   `json:"status"`
 	Visibility   string   `json:"visibility"`
 	ThumbnailURL string   `json:"thumbnailUrl"`
@@ -135,7 +135,7 @@ func TestE2E_GetVideoStats_CompleteFlow(t *testing.T) {
 
 	fmt.Printf("   ✅ Video exists in DB:\n")
 	fmt.Printf("      ID: %s\n", video.ID)
-	fmt.Printf("      Description: %s\n", video.Description)
+	fmt.Printf("      Caption: %s\n", video.Caption)
 	fmt.Printf("      Status: %s\n", video.Status)
 
 	// STEP 3: Try to get stats (may not be fully implemented)
@@ -224,7 +224,7 @@ func TestE2E_GetProcessingStatus_CompleteFlow(t *testing.T) {
 
 	fmt.Printf("   ✅ Video exists in DB:\n")
 	fmt.Printf("      ID: %s\n", video.ID)
-	fmt.Printf("      Description: %s\n", video.Description)
+	fmt.Printf("      Caption: %s\n", video.Caption)
 	fmt.Printf("      Status: %s\n", video.Status)
 
 	// STEP 3: Get processing status
@@ -344,7 +344,7 @@ func createFullVideoUpload(t *testing.T, description string, hashtags []string) 
 		"filename":     "test_stats_video.mp4",
 		"file_size":    fileSize,
 		"content_type": "video/mp4",
-		"description":  description,
+		"caption":     description,
 		"visibility":   "public",
 		"hashtags":     hashtags,
 	}
@@ -527,7 +527,7 @@ func TestE2E_GetPlaybackURLs_CompleteFlow(t *testing.T) {
 
 	fmt.Printf("   ✅ Video exists in DB:\n")
 	fmt.Printf("      ID: %s\n", video.ID)
-	fmt.Printf("      Description: %s\n", video.Description)
+	fmt.Printf("      Caption: %s\n", video.Caption)
 	fmt.Printf("      Status: %s\n", video.Status)
 
 	// STEP 3: Get playback URLs
@@ -688,7 +688,7 @@ func TestE2E_IncrementViewCount_CompleteFlow(t *testing.T) {
 	initialViewCount := video.ViewCount
 	fmt.Printf("   ✅ Video exists in DB:\n")
 	fmt.Printf("      ID: %s\n", video.ID)
-	fmt.Printf("      Description: %s\n", video.Description)
+	fmt.Printf("      Caption: %s\n", video.Caption)
 	fmt.Printf("      Status: %s\n", video.Status)
 	fmt.Printf("      Initial View Count: %s\n", initialViewCount)
 

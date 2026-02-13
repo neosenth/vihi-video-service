@@ -72,7 +72,7 @@ type SearchSoundsE2EResponse struct {
 type SoundE2EVideoSummary struct {
 	ID          string   `json:"id"`
 	UserID      string   `json:"userId"`
-	Description string   `json:"description"`
+	Caption     string   `json:"caption"`
 	Status      string   `json:"status"`
 	Hashtags    []string `json:"hashtags"`
 }
@@ -350,7 +350,7 @@ func TestE2E_GetVideosBySound_CompleteFlow(t *testing.T) {
 			if i >= 3 {
 				break
 			}
-			fmt.Printf("      %d. %s (Status: %s)\n", i+1, video.Description, video.Status)
+			fmt.Printf("      %d. %s (Status: %s)\n", i+1, video.Caption, video.Status)
 		}
 	}
 

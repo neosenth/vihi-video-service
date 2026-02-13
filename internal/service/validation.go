@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	MaxDescriptionLength = 5000
-	MaxHashtagLength     = 50
+	MaxCaptionLength  = 5000 // Max length for video caption (user-facing text)
+	MaxHashtagLength  = 50
 	MaxHashtagCount      = 30
 	MinFileSize          = 1 // 1 byte
 	MinHashtagLength     = 1
@@ -31,7 +31,7 @@ func ValidateUploadInput(
 	filename string,
 	fileSize int64,
 	contentType string,
-	description *string,
+	caption *string,
 	hashtags []string,
 	maxVideoSize int64,
 ) error {
@@ -63,9 +63,9 @@ func ValidateUploadInput(
 		return errutil.ErrInvalidContentType
 	}
 
-	// Validate description
-	if description != nil {
-		if err := ValidateDescription(*description); err != nil {
+	// Validate caption
+	if caption != nil {
+		if err := ValidateCaption(*caption); err != nil {
 			return err
 		}
 	}
@@ -116,28 +116,28 @@ func ValidateThumbnailInput(
 	return nil
 }
 
-// ValidateDescription validates and sanitizes video description
-func ValidateDescription(description string) error {
-	if len(description) > MaxDescriptionLength {
-		return errutil.NewInvalidArgumentError(fmt.Sprintf("description too long (max %d chars)", MaxDescriptionLength))
+// ValidateCaption validates video caption (user-facing text)
+func ValidateCaption(caption string) error {
+	if len(caption) > MaxCaptionLength {
+		return errutil.NewInvalidArgumentError(fmt.Sprintf("caption too long (max %d chars)", MaxCaptionLength))
 	}
 
 	// Check for null bytes (can cause issues in PostgreSQL)
-	if strings.Contains(description, "\x00") {
-		return errutil.NewInvalidArgumentError("description contains invalid characters")
+	if strings.Contains(caption, "\x00") {
+		return errutil.NewInvalidArgumentError("caption contains invalid characters")
 	}
 
 	return nil
 }
 
-// SanitizeDescription sanitizes description to prevent XSS
-func SanitizeDescription(description string) string {
-	if description == "" {
+// SanitizeCaption sanitizes caption to prevent XSS
+func SanitizeCaption(caption string) string {
+	if caption == "" {
 		return ""
 	}
 
 	// Escape HTML to prevent XSS attacks
-	return html.EscapeString(description)
+	return html.EscapeString(caption)
 }
 
 // ValidateHashtags validates hashtag format and count

@@ -18,14 +18,14 @@ const (
 	mgmtAccessToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoiMWRmM2VmYzctZDEwYi00ZmM2LTkxZmMtMTc5MWUyMGE4NDBiIiwicm9sZSI6InVzZXIiLCJleHAiOjE3NjgxNTYyNjcsImlhdCI6MTc2ODA2OTg2N30.8R9jJ3_4o8In6SOkgBsz8aTziZSnBu4OuSXnTWUlMoU"
 )
 
-// Test: Update Video - Description
-func TestUpdateVideo_Description(t *testing.T) {
+// Test: Update Video - Caption
+func TestUpdateVideo_Caption(t *testing.T) {
 	// TODO: Replace with actual video ID owned by test user
 	videoID := "REPLACE_WITH_OWNED_VIDEO_ID"
 
 	req := map[string]interface{}{
 		"id":          videoID,
-		"description": "Updated description - Test " + time.Now().Format("15:04:05"),
+		"caption": "Updated caption - Test " + time.Now().Format("15:04:05"),
 	}
 	jsonData, _ := json.Marshal(req)
 
@@ -47,9 +47,9 @@ func TestUpdateVideo_Description(t *testing.T) {
 
 		video := result["video"].(map[string]interface{})
 		assert.Equal(t, videoID, video["id"], "Video ID should match")
-		assert.Contains(t, video["description"].(string), "Updated description", "Description should be updated")
+		assert.Contains(t, video["caption"].(string), "Updated caption", "Caption should be updated")
 
-		t.Logf("✅ UpdateVideo Description Success - Video ID: %s", video["id"])
+		t.Logf("✅ UpdateVideo Caption Success - Video ID: %s", video["id"])
 	} else {
 		t.Logf("⚠️ UpdateVideo - Status: %d (Replace videoID with valid test data)", resp.StatusCode)
 	}
@@ -140,7 +140,7 @@ func TestUpdateVideo_Unauthorized(t *testing.T) {
 
 	req := map[string]interface{}{
 		"id":          videoID,
-		"description": "Trying to hack this video!",
+		"caption": "Trying to hack this video!",
 	}
 	jsonData, _ := json.Marshal(req)
 

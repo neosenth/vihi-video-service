@@ -84,8 +84,8 @@ func (h *VideoServiceHandler) InitiateVideoUpload(
 		Mentions:    req.Msg.GetMentions(),
 	}
 
-	if req.Msg.Description != nil {
-		input.Description = req.Msg.Description
+	if req.Msg.Caption != nil {
+		input.Caption = req.Msg.Caption
 	}
 	if req.Msg.Visibility != nil {
 		input.Visibility = visibilityToString(*req.Msg.Visibility)
@@ -225,8 +225,8 @@ func (h *VideoServiceHandler) UploadVideoDirect(
 		Mentions:    req.Msg.GetMentions(),
 	}
 
-	if req.Msg.Description != nil {
-		input.Description = req.Msg.Description
+	if req.Msg.Caption != nil {
+		input.Caption = req.Msg.Caption
 	}
 	if req.Msg.Visibility != nil {
 		input.Visibility = visibilityToString(*req.Msg.Visibility)
@@ -413,8 +413,8 @@ func (h *VideoServiceHandler) UpdateVideo(
 		Mentions: req.Msg.GetMentions(),
 	}
 
-	if req.Msg.Description != nil {
-		input.Description = req.Msg.Description
+	if req.Msg.Caption != nil {
+		input.Caption = req.Msg.Caption
 	}
 	if req.Msg.Visibility != nil {
 		visibility := visibilityToString(*req.Msg.Visibility)
@@ -706,8 +706,8 @@ func videoToProto(v *models.Video, cdnDomain string) *videov1.Video {
 		}
 	}
 
-	if v.Description != nil {
-		proto.Description = *v.Description
+	if v.Caption != nil {
+		proto.Caption = *v.Caption
 	}
 	if v.DurationMs != nil {
 		proto.DurationMs = *v.DurationMs

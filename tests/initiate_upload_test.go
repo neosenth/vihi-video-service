@@ -23,7 +23,7 @@ type InitiateUploadRequest struct {
 	Filename    string   `json:"filename"`
 	FileSize    int64    `json:"file_size"`
 	ContentType string   `json:"content_type"`
-	Description string   `json:"description"`
+	Caption     string   `json:"caption"`
 	Visibility  string   `json:"visibility"`
 	Hashtags    []string `json:"hashtags"`
 	Mentions    []string `json:"mentions"`
@@ -43,7 +43,7 @@ func TestInitiateUpload_SmallVideo(t *testing.T) {
 		Filename:    "test-video.mp4",
 		FileSize:    5242880, // 5MB
 		ContentType: "video/mp4",
-		Description: "Test video upload - Automated test",
+		Caption: "Test video upload - Automated test",
 		Visibility:  "VIDEO_VISIBILITY_PUBLIC",
 		Hashtags:    []string{"test", "qa", "automated"},
 		Mentions:    []string{},
@@ -86,7 +86,7 @@ func TestInitiateUpload_LargeVideo_Multipart(t *testing.T) {
 		Filename:    "large-video.mp4",
 		FileSize:    209715200, // 200MB (> 100MB threshold)
 		ContentType: "video/mp4",
-		Description: "Large video - triggers multipart",
+		Caption: "Large video - triggers multipart",
 		Visibility:  "VIDEO_VISIBILITY_PUBLIC",
 		Hashtags:    []string{"test", "large"},
 		Mentions:    []string{},
@@ -111,7 +111,7 @@ func TestInitiateUpload_InvalidContentType(t *testing.T) {
 		Filename:    "document.pdf",
 		FileSize:    1048576,
 		ContentType: "application/pdf", // Invalid - not a video type
-		Description: "Invalid content type test",
+		Caption: "Invalid content type test",
 		Visibility:  "VIDEO_VISIBILITY_PUBLIC",
 		Hashtags:    []string{"test"},
 		Mentions:    []string{},
@@ -144,7 +144,7 @@ func TestInitiateUpload_FileTooLarge(t *testing.T) {
 		Filename:    "huge-video.mp4",
 		FileSize:    524288001, // 500MB + 1 byte (exceeds MAX_VIDEO_SIZE)
 		ContentType: "video/mp4",
-		Description: "File too large test",
+		Caption: "File too large test",
 		Visibility:  "VIDEO_VISIBILITY_PUBLIC",
 		Hashtags:    []string{"test"},
 		Mentions:    []string{},
@@ -177,7 +177,7 @@ func TestInitiateUpload_MissingAuthentication(t *testing.T) {
 		Filename:    "test-video.mp4",
 		FileSize:    5242880,
 		ContentType: "video/mp4",
-		Description: "Missing auth test",
+		Caption: "Missing auth test",
 		Visibility:  "VIDEO_VISIBILITY_PUBLIC",
 		Hashtags:    []string{"test"},
 		Mentions:    []string{},

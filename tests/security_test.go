@@ -18,8 +18,8 @@ const (
 	secAccessToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VyX2lkIjoiMWRmM2VmYzctZDEwYi00ZmM2LTkxZmMtMTc5MWUyMGE4NDBiIiwicm9sZSI6InVzZXIiLCJleHAiOjE3NjgxNTYyNjcsImlhdCI6MTc2ODA2OTg2N30.8R9jJ3_4o8In6SOkgBsz8aTziZSnBu4OuSXnTWUlMoU"
 )
 
-// Test: SQL Injection in Description Field
-func TestSecurity_SQLInjection_Description(t *testing.T) {
+// Test: SQL Injection in Caption Field
+func TestSecurity_SQLInjection_Caption(t *testing.T) {
 	sqlInjectionPayloads := []string{
 		"'; DROP TABLE videos; --",
 		"' OR '1'='1",
@@ -32,7 +32,7 @@ func TestSecurity_SQLInjection_Description(t *testing.T) {
 			"filename":     "test.mp4",
 			"file_size":    1000000,
 			"content_type": "video/mp4",
-			"description":  payload,
+			"caption":     payload,
 			"visibility":   "VIDEO_VISIBILITY_PUBLIC",
 			"hashtags":     []string{"test"},
 		}
@@ -56,8 +56,8 @@ func TestSecurity_SQLInjection_Description(t *testing.T) {
 	}
 }
 
-// Test: XSS Prevention in Description
-func TestSecurity_XSS_Description(t *testing.T) {
+// Test: XSS Prevention in Caption
+func TestSecurity_XSS_Caption(t *testing.T) {
 	xssPayloads := []string{
 		"<script>alert('XSS')</script>",
 		"<img src=x onerror=alert(1)>",
@@ -70,7 +70,7 @@ func TestSecurity_XSS_Description(t *testing.T) {
 			"filename":     "test.mp4",
 			"file_size":    1000000,
 			"content_type": "video/mp4",
-			"description":  payload,
+			"caption":     payload,
 			"visibility":   "VIDEO_VISIBILITY_PUBLIC",
 			"hashtags":     []string{"test"},
 		}
@@ -128,16 +128,16 @@ func TestSecurity_SpecialCharacters_Hashtags(t *testing.T) {
 	t.Logf("✅ Special Characters in Hashtags - Status: %d", resp.StatusCode)
 }
 
-// Test: Extremely Long Description (DoS prevention)
-func TestSecurity_LongDescription(t *testing.T) {
-	// Create a very long description (e.g., 1MB)
-	longDescription := string(make([]byte, 1048576))
+// Test: Extremely Long Caption (DoS prevention)
+func TestSecurity_LongCaption(t *testing.T) {
+	// Create a very long caption (e.g., 1MB)
+	longCaption := string(make([]byte, 1048576))
 
 	req := map[string]interface{}{
 		"filename":     "test.mp4",
 		"file_size":    1000000,
 		"content_type": "video/mp4",
-		"description":  longDescription,
+		"caption":     longCaption,
 		"visibility":   "VIDEO_VISIBILITY_PUBLIC",
 		"hashtags":     []string{"test"},
 	}
@@ -156,7 +156,7 @@ func TestSecurity_LongDescription(t *testing.T) {
 	defer resp.Body.Close()
 
 	// Should reject or truncate extremely long input
-	t.Logf("✅ Long Description Test - Status: %d", resp.StatusCode)
+	t.Logf("✅ Long Caption Test - Status: %d", resp.StatusCode)
 }
 
 // Test: Invalid Authorization Header
@@ -173,7 +173,7 @@ func TestSecurity_InvalidAuthToken(t *testing.T) {
 			"filename":     "test.mp4",
 			"file_size":    1000000,
 			"content_type": "video/mp4",
-			"description":  "Test",
+			"caption":     "Test",
 			"visibility":   "VIDEO_VISIBILITY_PUBLIC",
 		}
 		jsonData, _ := json.Marshal(req)
@@ -285,7 +285,7 @@ func TestSecurity_NegativeFileSize(t *testing.T) {
 		"filename":     "test.mp4",
 		"file_size":    -1000000,
 		"content_type": "video/mp4",
-		"description":  "Test negative file size",
+		"caption":     "Test negative file size",
 		"visibility":   "VIDEO_VISIBILITY_PUBLIC",
 	}
 	jsonData, _ := json.Marshal(req)
@@ -315,7 +315,7 @@ func TestSecurity_ZeroFileSize(t *testing.T) {
 		"filename":     "test.mp4",
 		"file_size":    0,
 		"content_type": "video/mp4",
-		"description":  "Test zero file size",
+		"caption":     "Test zero file size",
 		"visibility":   "VIDEO_VISIBILITY_PUBLIC",
 	}
 	jsonData, _ := json.Marshal(req)

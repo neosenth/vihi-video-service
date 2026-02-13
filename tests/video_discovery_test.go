@@ -33,7 +33,7 @@ type SearchVideosResponse struct {
 type VideoSummary struct {
 	ID           string   `json:"id"`
 	UserID       string   `json:"userId"`
-	Description  string   `json:"description"`
+	Caption      string   `json:"caption"`
 	Status       string   `json:"status"`
 	Visibility   string   `json:"visibility"`
 	ThumbnailURL string   `json:"thumbnailUrl"`
@@ -111,7 +111,7 @@ func TestE2E_SearchVideos_CompleteFlow(t *testing.T) {
 
 		fmt.Printf("   ✅ Video %d exists in DB:\n", i+1)
 		fmt.Printf("      ID: %s\n", video.ID)
-		fmt.Printf("      Description: %s\n", video.Description)
+		fmt.Printf("      Caption: %s\n", video.Caption)
 		fmt.Printf("      Status: %s\n", video.Status)
 		fmt.Printf("      Hashtags: %v\n", video.Hashtags)
 	}
@@ -212,11 +212,11 @@ func TestSearchVideos_BasicSearch(t *testing.T) {
 			if i >= 3 {
 				break // Show first 3 results
 			}
-			fmt.Printf("   %d. %s - %s (ID: %s)\n", i+1, video.Description, video.Status, video.ID)
+			fmt.Printf("   %d. %s - %s (ID: %s)\n", i+1, video.Caption, video.Status, video.ID)
 
-			// Verify video contains search term in description
+			// Verify video contains search term in caption
 			// Note: Search should be case-insensitive
-			descLower := video.Description
+			descLower := video.Caption
 			assert.Contains(t, descLower, "fashion", "Video should match search query")
 		}
 	}
@@ -452,7 +452,7 @@ func TestE2E_GetVideosByHashtag_CompleteFlow(t *testing.T) {
 
 		fmt.Printf("   ✅ Video %d exists in DB:\n", i+1)
 		fmt.Printf("      ID: %s\n", video.ID)
-		fmt.Printf("      Description: %s\n", video.Description)
+		fmt.Printf("      Caption: %s\n", video.Caption)
 		fmt.Printf("      Hashtags: %v\n", video.Hashtags)
 		fmt.Printf("      Status: %s\n", video.Status)
 	}
@@ -569,7 +569,7 @@ func TestE2E_GetVideosByLocation_CompleteFlow(t *testing.T) {
 
 		fmt.Printf("   ✅ Video %d exists in DB:\n", i+1)
 		fmt.Printf("      ID: %s\n", video.ID)
-		fmt.Printf("      Description: %s\n", video.Description)
+		fmt.Printf("      Caption: %s\n", video.Caption)
 		fmt.Printf("      Status: %s\n", video.Status)
 	}
 
@@ -652,7 +652,7 @@ func TestGetVideosByLocation_NearLocation(t *testing.T) {
 			if i >= 5 {
 				break
 			}
-			fmt.Printf("   %d. %s (ID: %s)\n", i+1, video.Description, video.ID)
+			fmt.Printf("   %d. %s (ID: %s)\n", i+1, video.Caption, video.ID)
 		}
 	} else {
 		fmt.Printf("   ℹ️  No videos found in this location (expected if no geo-tagged videos)\n")
@@ -877,7 +877,7 @@ func createVideoWithLocation(t *testing.T, description string, lat, lng float64,
 		"filename":     "test_location_video.mp4",
 		"file_size":    fileSize,
 		"content_type": "video/mp4",
-		"description":  description,
+		"caption":     description,
 		"visibility":   "public",
 		"hashtags":     hashtags,
 		"location_lat": lat,
@@ -954,7 +954,7 @@ func createVideoWithDescription(t *testing.T, description string, hashtags []str
 		"filename":     "test_discovery_video.mp4",
 		"file_size":    fileSize,
 		"content_type": "video/mp4",
-		"description":  description,
+		"caption":     description,
 		"visibility":   "public",
 		"hashtags":     hashtags,
 	}

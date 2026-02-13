@@ -118,8 +118,8 @@ type InitiateVideoUploadInput struct {
 	Filename     string
 	FileSize     int64
 	ContentType  string
-	Description  *string
-	Visibility   string
+	Caption     *string
+	Visibility  string
 	Location     *models.Location
 	Hashtags     []string
 	Mentions     []string
@@ -153,7 +153,7 @@ func (s *VideoService) InitiateVideoUpload(ctx context.Context, input InitiateVi
 		input.Filename,
 		input.FileSize,
 		input.ContentType,
-		input.Description,
+		input.Caption,
 		input.Hashtags,
 		s.config.MaxVideoSize,
 	); err != nil {
@@ -173,18 +173,18 @@ func (s *VideoService) InitiateVideoUpload(ctx context.Context, input InitiateVi
 		visibility = models.VideoVisibilityPublic
 	}
 
-	// Sanitize description if provided
-	var sanitizedDesc *string
-	if input.Description != nil {
-		sanitized := SanitizeDescription(*input.Description)
-		sanitizedDesc = &sanitized
+	// Sanitize caption if provided
+	var sanitizedCaption *string
+	if input.Caption != nil {
+		sanitized := SanitizeCaption(*input.Caption)
+		sanitizedCaption = &sanitized
 	}
 
 	// Create video record
 	video := &models.Video{
 		ID:           uuid.New(),
 		UserID:       input.UserID,
-		Description:  sanitizedDesc,
+		Caption:      sanitizedCaption,
 		Status:       models.VideoStatusPending,
 		Visibility:   visibility,
 		SoundID:      input.SoundID,
@@ -471,8 +471,8 @@ type UploadVideoDirectInput struct {
 	VideoData    []byte
 	Filename     string
 	ContentType  string
-	Description  *string
-	Visibility   string
+	Caption     *string
+	Visibility  string
 	Location     *models.Location
 	Hashtags     []string
 	Mentions     []string
@@ -487,7 +487,7 @@ func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoD
 		input.Filename,
 		int64(len(input.VideoData)),
 		input.ContentType,
-		input.Description,
+		input.Caption,
 		input.Hashtags,
 		s.config.MaxVideoSize,
 	); err != nil {
@@ -507,18 +507,18 @@ func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoD
 		visibility = models.VideoVisibilityPublic
 	}
 
-	// Sanitize description if provided
-	var sanitizedDesc *string
-	if input.Description != nil {
-		sanitized := SanitizeDescription(*input.Description)
-		sanitizedDesc = &sanitized
+	// Sanitize caption if provided
+	var sanitizedCaption *string
+	if input.Caption != nil {
+		sanitized := SanitizeCaption(*input.Caption)
+		sanitizedCaption = &sanitized
 	}
 
 	// Create video record
 	video := &models.Video{
 		ID:           uuid.New(),
 		UserID:       input.UserID,
-		Description:  sanitizedDesc,
+		Caption:      sanitizedCaption,
 		Status:       models.VideoStatusProcessing,
 		Visibility:   visibility,
 		SoundID:      input.SoundID,
@@ -878,20 +878,20 @@ func (s *VideoService) GetVideoByID(ctx context.Context, id uuid.UUID, requestin
 
 // UpdateVideoInput holds input for updating a video
 type UpdateVideoInput struct {
-	ID          uuid.UUID
-	UserID      uuid.UUID
-	Description *string
-	Visibility  *string
-	Location    *models.Location
-	Hashtags    []string
-	Mentions    []string
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	Caption    *string
+	Visibility *string
+	Location   *models.Location
+	Hashtags   []string
+	Mentions   []string
 }
 
 // UpdateVideo updates a video's metadata
 func (s *VideoService) UpdateVideo(ctx context.Context, input UpdateVideoInput) (*models.Video, error) {
-	// Validate description if provided
-	if input.Description != nil {
-		if err := ValidateDescription(*input.Description); err != nil {
+	// Validate caption if provided
+	if input.Caption != nil {
+		if err := ValidateCaption(*input.Caption); err != nil {
 			return nil, err
 		}
 	}
@@ -925,10 +925,10 @@ func (s *VideoService) UpdateVideo(ctx context.Context, input UpdateVideoInput) 
 	}
 
 	// Update fields
-	if input.Description != nil {
-		// Sanitize description to prevent XSS
-		sanitized := SanitizeDescription(*input.Description)
-		video.Description = &sanitized
+	if input.Caption != nil {
+		// Sanitize caption to prevent XSS
+		sanitized := SanitizeCaption(*input.Caption)
+		video.Caption = &sanitized
 	}
 	if input.Visibility != nil {
 		video.Visibility = *input.Visibility
@@ -1372,8 +1372,8 @@ func (s *VideoService) GetPlaybackURLs(ctx context.Context, videoID uuid.UUID, u
 	}
 
 	caption := ""
-	if video.Description != nil {
-		caption = *video.Description
+	if video.Caption != nil {
+		caption = *video.Caption
 	}
 	output := &PlaybackURLsOutput{
 		VideoID:      videoID,
@@ -1457,8 +1457,8 @@ func (s *VideoService) BatchGetPlaybackURLs(ctx context.Context, videoIDs []uuid
 			continue
 		}
 		info := VideoPlaybackInfoOutput{VideoID: videoID}
-		if video.Description != nil {
-			info.Caption = *video.Description
+		if video.Caption != nil {
+			info.Caption = *video.Caption
 		}
 		for _, f := range files {
 			url := s.GetCDNURL(f.S3Key, token)
