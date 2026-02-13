@@ -1371,10 +1371,15 @@ func (s *VideoService) GetPlaybackURLs(ctx context.Context, videoID uuid.UUID, u
 		// Continue without token (might fail if CDN requires it)
 	}
 
+	caption := ""
+	if video.Description != nil {
+		caption = *video.Description
+	}
 	output := &PlaybackURLsOutput{
-		VideoID:   videoID,
-		Qualities: make([]VideoQualityOutput, 0),
-		Token:     token,
+		VideoID:      videoID,
+		Qualities:    make([]VideoQualityOutput, 0),
+		Token:        token,
+		Caption:      caption,
 	}
 
 	for _, f := range files {
@@ -1416,6 +1421,63 @@ func (s *VideoService) GetPlaybackURLs(ctx context.Context, videoID uuid.UUID, u
 	return output, nil
 }
 
+// VideoPlaybackInfoOutput is the batch item for BatchGetPlaybackURLs (no token).
+type VideoPlaybackInfoOutput struct {
+	VideoID      uuid.UUID
+	HlsUrl       string
+	ThumbnailUrl string
+	VttUrl       string
+	Caption      string
+	PreviewUrl   string
+}
+
+// BatchGetPlaybackURLs returns playback URLs and caption for multiple videos (internal use, e.g. feed enrichment).
+// Only ready, public videos are included; private or not-ready are skipped.
+func (s *VideoService) BatchGetPlaybackURLs(ctx context.Context, videoIDs []uuid.UUID) ([]VideoPlaybackInfoOutput, error) {
+	if len(videoIDs) == 0 {
+		return nil, nil
+	}
+	// Cap batch size
+	const maxBatch = 100
+	if len(videoIDs) > maxBatch {
+		videoIDs = videoIDs[:maxBatch]
+	}
+	token, _ := s.GenerateMediaToken()
+	out := make([]VideoPlaybackInfoOutput, 0, len(videoIDs))
+	for _, videoID := range videoIDs {
+		video, err := s.videoRepo.GetByID(ctx, videoID)
+		if err != nil || video == nil || !video.IsReady() {
+			continue
+		}
+		if !video.IsPublic() {
+			continue
+		}
+		files, err := s.videoFileRepo.GetReadyFiles(ctx, videoID)
+		if err != nil || len(files) == 0 {
+			continue
+		}
+		info := VideoPlaybackInfoOutput{VideoID: videoID}
+		if video.Description != nil {
+			info.Caption = *video.Description
+		}
+		for _, f := range files {
+			url := s.GetCDNURL(f.S3Key, token)
+			switch f.FileType {
+			case models.FileTypeThumbnail:
+				info.ThumbnailUrl = url
+			case models.FileTypePreview:
+				info.PreviewUrl = url
+			case models.FileTypeVTT:
+				info.VttUrl = url
+			case models.FileTypeHLS:
+				info.HlsUrl = url
+			}
+		}
+		out = append(out, info)
+	}
+	return out, nil
+}
+
 // PlaybackURLsOutput holds playback URL information
 type PlaybackURLsOutput struct {
 	VideoID      uuid.UUID
@@ -1424,6 +1486,7 @@ type PlaybackURLsOutput struct {
 	ThumbnailUrl string
 	PreviewUrl   string
 	VttUrl       string // URL for Seek Preview VTT
+	Caption      string // Video description/caption
 	Token        string // Auth token for the CDN
 }
 

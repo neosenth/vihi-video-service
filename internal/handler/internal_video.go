@@ -268,3 +268,35 @@ func (h *InternalVideoServiceHandler) SearchHashtags(
 		Hashtags: hashtagsToProto(hashtags),
 	}), nil
 }
+
+// BatchGetPlaybackURLs (internal) - for feed enrichment. Returns playback URLs + caption per video_id.
+func (h *InternalVideoServiceHandler) BatchGetPlaybackURLs(
+	ctx context.Context,
+	req *connect.Request[videov1.BatchGetPlaybackURLsRequest],
+) (*connect.Response[videov1.BatchGetPlaybackURLsResponse], error) {
+	if len(req.Msg.GetVideoIds()) == 0 {
+		return connect.NewResponse(&videov1.BatchGetPlaybackURLsResponse{Entries: nil}), nil
+	}
+	videoIDs := make([]uuid.UUID, 0, len(req.Msg.GetVideoIds()))
+	for _, id := range req.Msg.GetVideoIds() {
+		if parsed, err := uuid.Parse(id); err == nil {
+			videoIDs = append(videoIDs, parsed)
+		}
+	}
+	entries, err := h.videoService.BatchGetPlaybackURLs(ctx, videoIDs)
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+	protoEntries := make([]*videov1.VideoPlaybackInfo, len(entries))
+	for i, e := range entries {
+		protoEntries[i] = &videov1.VideoPlaybackInfo{
+			VideoId:      e.VideoID.String(),
+			HlsUrl:       e.HlsUrl,
+			ThumbnailUrl: e.ThumbnailUrl,
+			VttUrl:       e.VttUrl,
+			Caption:      e.Caption,
+			PreviewUrl:   e.PreviewUrl,
+		}
+	}
+	return connect.NewResponse(&videov1.BatchGetPlaybackURLsResponse{Entries: protoEntries}), nil
+}
