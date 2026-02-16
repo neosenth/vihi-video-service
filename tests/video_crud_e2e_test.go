@@ -337,12 +337,12 @@ func createCRUDTestVideo(t *testing.T, description string, hashtags []string) st
 
 	// Step 1: Initiate Upload
 	initiateReq := map[string]interface{}{
-		"filename":    "crud_test_video.mp4",
-		"file_size":   fileSize,
+		"filename":     "crud_test_video.mp4",
+		"file_size":    fileSize,
 		"content_type": "video/mp4",
-		"caption":     description,
-		"visibility":  "public",
-		"hashtags":    hashtags,
+		"caption":      description,
+		"visibility":   "public",
+		"hashtags":     hashtags,
 	}
 
 	jsonData, _ := json.Marshal(initiateReq)

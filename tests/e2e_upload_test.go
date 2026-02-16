@@ -45,24 +45,24 @@ type E2EConfirmUploadRequest struct {
 
 type E2EConfirmUploadResponse struct {
 	Video struct {
-		ID          string `json:"id"`
-		UserID      string `json:"userId"`
-		Caption string `json:"caption"`
-		Status      string `json:"status"`
-		Visibility  string `json:"visibility"`
-		CreatedAt   string `json:"createdAt"`
+		ID         string `json:"id"`
+		UserID     string `json:"userId"`
+		Caption    string `json:"caption"`
+		Status     string `json:"status"`
+		Visibility string `json:"visibility"`
+		CreatedAt  string `json:"createdAt"`
 	} `json:"video"`
 	ProcessingJobID string `json:"processingJobId"`
 }
 
 type E2EGetVideoResponse struct {
 	Video struct {
-		ID          string `json:"id"`
-		UserID      string `json:"userId"`
-		Caption string `json:"caption"`
-		Status      string `json:"status"`
-		Visibility  string `json:"visibility"`
-		CreatedAt   string `json:"createdAt"`
+		ID         string `json:"id"`
+		UserID     string `json:"userId"`
+		Caption    string `json:"caption"`
+		Status     string `json:"status"`
+		Visibility string `json:"visibility"`
+		CreatedAt  string `json:"createdAt"`
 	} `json:"video"`
 }
 
@@ -86,7 +86,7 @@ func TestE2E_CompleteVideoUploadFlow(t *testing.T) {
 		Filename:    "fashion_360_video.mp4",
 		FileSize:    fileSize,
 		ContentType: "video/mp4",
-		Caption: "E2E Test - Fashion 360 Video Upload",
+		Caption:     "E2E Test - Fashion 360 Video Upload",
 		Visibility:  "VIDEO_VISIBILITY_PUBLIC",
 		Hashtags:    []string{"fashion", "360video", "e2etest"},
 		Mentions:    []string{},
@@ -321,7 +321,7 @@ func TestE2E_CancelUpload_CompleteFlow(t *testing.T) {
 		Filename:    "cancel_test_video.mp4",
 		FileSize:    fileSize,
 		ContentType: "video/mp4",
-		Caption: "E2E Test - Video to be cancelled",
+		Caption:     "E2E Test - Video to be cancelled",
 		Visibility:  "public",
 		Hashtags:    []string{"canceltest", "pending"},
 	}
@@ -473,7 +473,7 @@ func TestE2E_ThumbnailUpload_CompleteFlow(t *testing.T) {
 		Filename:    "thumbnail_test_video.mp4",
 		FileSize:    fileSize,
 		ContentType: "video/mp4",
-		Caption: "E2E Test - Video for thumbnail upload test",
+		Caption:     "E2E Test - Video for thumbnail upload test",
 		Visibility:  "public",
 		Hashtags:    []string{"thumbnailtest"},
 	}
@@ -713,7 +713,7 @@ func TestE2E_UploadThumbnailDirect_CompleteFlow(t *testing.T) {
 		Filename:    "direct_thumbnail_test_video.mp4",
 		FileSize:    fileSize,
 		ContentType: "video/mp4",
-		Caption: "E2E Test - Video for direct thumbnail upload test",
+		Caption:     "E2E Test - Video for direct thumbnail upload test",
 		Visibility:  "public",
 		Hashtags:    []string{"directthumbtest"},
 	}
@@ -826,12 +826,12 @@ type E2EUploadVideoDirectRequest struct {
 
 type E2EUploadVideoDirectResponse struct {
 	Video struct {
-		ID          string `json:"id"`
-		UserID      string `json:"userId"`
-		Caption string `json:"caption"`
-		Status      string `json:"status"`
-		Visibility  string `json:"visibility"`
-		CreatedAt   string `json:"createdAt"`
+		ID         string `json:"id"`
+		UserID     string `json:"userId"`
+		Caption    string `json:"caption"`
+		Status     string `json:"status"`
+		Visibility string `json:"visibility"`
+		CreatedAt  string `json:"createdAt"`
 	} `json:"video"`
 	ProcessingJobID string `json:"processingJobId"`
 }
@@ -861,7 +861,7 @@ func TestE2E_UploadVideoDirect_CompleteFlow(t *testing.T) {
 		VideoData:   videoBase64,
 		Filename:    "direct_upload_video.mp4",
 		ContentType: "video/mp4",
-		Caption: "E2E Test - Direct video upload test",
+		Caption:     "E2E Test - Direct video upload test",
 		Visibility:  "public",
 		Hashtags:    []string{"directupload", "e2etest"},
 		Mentions:    []string{},

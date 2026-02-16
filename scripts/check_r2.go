@@ -72,9 +72,9 @@ func main() {
 	// Check for specific test video IDs
 	fmt.Println("Checking for test video IDs:")
 	testVideoIDs := []string{
-		"797b1ead-0a4a-41d2-94e0-5edfa15abe2e",  // Latest E2E test
-		"faaf365d-c18b-44c1-a9a9-84112e7a3c5d",  // Previous E2E test
-		"9300f815-a118-44b2-9095-0d26366793ab",  // Earlier test
+		"797b1ead-0a4a-41d2-94e0-5edfa15abe2e", // Latest E2E test
+		"faaf365d-c18b-44c1-a9a9-84112e7a3c5d", // Previous E2E test
+		"9300f815-a118-44b2-9095-0d26366793ab", // Earlier test
 		"53867ddd-7bf2-4add-8e88-506d9e3c602a",
 		"7f5ce3e5-2ee3-43d3-8dd2-54d452293e3e",
 	}

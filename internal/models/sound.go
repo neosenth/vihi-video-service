@@ -51,4 +51,3 @@ func (s *Sound) GetArtistName() string {
 func (s *Sound) IsTrending(threshold int64) bool {
 	return s.UseCount >= threshold
 }
-

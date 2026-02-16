@@ -118,8 +118,8 @@ type InitiateVideoUploadInput struct {
 	Filename     string
 	FileSize     int64
 	ContentType  string
-	Caption     *string
-	Visibility  string
+	Caption      *string
+	Visibility   string
 	Location     *models.Location
 	Hashtags     []string
 	Mentions     []string
@@ -471,8 +471,8 @@ type UploadVideoDirectInput struct {
 	VideoData    []byte
 	Filename     string
 	ContentType  string
-	Caption     *string
-	Visibility  string
+	Caption      *string
+	Visibility   string
 	Location     *models.Location
 	Hashtags     []string
 	Mentions     []string
@@ -1376,10 +1376,10 @@ func (s *VideoService) GetPlaybackURLs(ctx context.Context, videoID uuid.UUID, u
 		caption = *video.Caption
 	}
 	output := &PlaybackURLsOutput{
-		VideoID:      videoID,
-		Qualities:    make([]VideoQualityOutput, 0),
-		Token:        token,
-		Caption:      caption,
+		VideoID:   videoID,
+		Qualities: make([]VideoQualityOutput, 0),
+		Token:     token,
+		Caption:   caption,
 	}
 
 	for _, f := range files {

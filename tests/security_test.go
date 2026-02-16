@@ -32,7 +32,7 @@ func TestSecurity_SQLInjection_Caption(t *testing.T) {
 			"filename":     "test.mp4",
 			"file_size":    1000000,
 			"content_type": "video/mp4",
-			"caption":     payload,
+			"caption":      payload,
 			"visibility":   "VIDEO_VISIBILITY_PUBLIC",
 			"hashtags":     []string{"test"},
 		}
@@ -70,7 +70,7 @@ func TestSecurity_XSS_Caption(t *testing.T) {
 			"filename":     "test.mp4",
 			"file_size":    1000000,
 			"content_type": "video/mp4",
-			"caption":     payload,
+			"caption":      payload,
 			"visibility":   "VIDEO_VISIBILITY_PUBLIC",
 			"hashtags":     []string{"test"},
 		}
@@ -137,7 +137,7 @@ func TestSecurity_LongCaption(t *testing.T) {
 		"filename":     "test.mp4",
 		"file_size":    1000000,
 		"content_type": "video/mp4",
-		"caption":     longCaption,
+		"caption":      longCaption,
 		"visibility":   "VIDEO_VISIBILITY_PUBLIC",
 		"hashtags":     []string{"test"},
 	}
@@ -173,7 +173,7 @@ func TestSecurity_InvalidAuthToken(t *testing.T) {
 			"filename":     "test.mp4",
 			"file_size":    1000000,
 			"content_type": "video/mp4",
-			"caption":     "Test",
+			"caption":      "Test",
 			"visibility":   "VIDEO_VISIBILITY_PUBLIC",
 		}
 		jsonData, _ := json.Marshal(req)
@@ -285,7 +285,7 @@ func TestSecurity_NegativeFileSize(t *testing.T) {
 		"filename":     "test.mp4",
 		"file_size":    -1000000,
 		"content_type": "video/mp4",
-		"caption":     "Test negative file size",
+		"caption":      "Test negative file size",
 		"visibility":   "VIDEO_VISIBILITY_PUBLIC",
 	}
 	jsonData, _ := json.Marshal(req)
@@ -315,7 +315,7 @@ func TestSecurity_ZeroFileSize(t *testing.T) {
 		"filename":     "test.mp4",
 		"file_size":    0,
 		"content_type": "video/mp4",
-		"caption":     "Test zero file size",
+		"caption":      "Test zero file size",
 		"visibility":   "VIDEO_VISIBILITY_PUBLIC",
 	}
 	jsonData, _ := json.Marshal(req)

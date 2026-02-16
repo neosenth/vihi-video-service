@@ -203,4 +203,3 @@ func (i *RecoveryInterceptor) WrapStreamingHandler(next connect.StreamingHandler
 		return next(ctx, conn)
 	}
 }
-

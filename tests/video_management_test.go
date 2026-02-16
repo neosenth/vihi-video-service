@@ -24,7 +24,7 @@ func TestUpdateVideo_Caption(t *testing.T) {
 	videoID := "REPLACE_WITH_OWNED_VIDEO_ID"
 
 	req := map[string]interface{}{
-		"id":          videoID,
+		"id":      videoID,
 		"caption": "Updated caption - Test " + time.Now().Format("15:04:05"),
 	}
 	jsonData, _ := json.Marshal(req)
@@ -139,7 +139,7 @@ func TestUpdateVideo_Unauthorized(t *testing.T) {
 	videoID := "REPLACE_WITH_OTHER_USER_VIDEO_ID"
 
 	req := map[string]interface{}{
-		"id":          videoID,
+		"id":      videoID,
 		"caption": "Trying to hack this video!",
 	}
 	jsonData, _ := json.Marshal(req)

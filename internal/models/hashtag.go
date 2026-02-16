@@ -93,4 +93,3 @@ func IsValidHashtag(tag string) bool {
 	matched, _ := regexp.MatchString(`^[a-z0-9_]+$`, tag)
 	return matched
 }
-

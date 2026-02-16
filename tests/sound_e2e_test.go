@@ -70,11 +70,11 @@ type SearchSoundsE2EResponse struct {
 }
 
 type SoundE2EVideoSummary struct {
-	ID          string   `json:"id"`
-	UserID      string   `json:"userId"`
-	Caption     string   `json:"caption"`
-	Status      string   `json:"status"`
-	Hashtags    []string `json:"hashtags"`
+	ID       string   `json:"id"`
+	UserID   string   `json:"userId"`
+	Caption  string   `json:"caption"`
+	Status   string   `json:"status"`
+	Hashtags []string `json:"hashtags"`
 }
 
 type SoundE2EPaginationRequest struct {

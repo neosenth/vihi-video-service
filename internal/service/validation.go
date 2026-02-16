@@ -11,11 +11,11 @@ import (
 )
 
 const (
-	MaxCaptionLength  = 5000 // Max length for video caption (user-facing text)
-	MaxHashtagLength  = 50
-	MaxHashtagCount      = 30
-	MinFileSize          = 1 // 1 byte
-	MinHashtagLength     = 1
+	MaxCaptionLength = 5000 // Max length for video caption (user-facing text)
+	MaxHashtagLength = 50
+	MaxHashtagCount  = 30
+	MinFileSize      = 1 // 1 byte
+	MinHashtagLength = 1
 )
 
 var (

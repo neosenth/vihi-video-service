@@ -344,7 +344,7 @@ func createFullVideoUpload(t *testing.T, description string, hashtags []string) 
 		"filename":     "test_stats_video.mp4",
 		"file_size":    fileSize,
 		"content_type": "video/mp4",
-		"caption":     description,
+		"caption":      description,
 		"visibility":   "public",
 		"hashtags":     hashtags,
 	}

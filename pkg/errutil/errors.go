@@ -14,22 +14,22 @@ var (
 	ErrVideoDeleted         = errors.New("video has been deleted")
 	ErrVideoProcessingError = errors.New("video processing failed")
 
-	ErrUploadNotFound       = errors.New("upload session not found")
-	ErrUploadExpired        = errors.New("upload session has expired")
+	ErrUploadNotFound         = errors.New("upload session not found")
+	ErrUploadExpired          = errors.New("upload session has expired")
 	ErrUploadAlreadyConfirmed = errors.New("upload already confirmed")
-	ErrUploadInProgress     = errors.New("upload still in progress")
+	ErrUploadInProgress       = errors.New("upload still in progress")
 
-	ErrInvalidFileType      = errors.New("invalid file type")
-	ErrInvalidContentType   = errors.New("invalid content type")
-	ErrFileTooLarge         = errors.New("file size exceeds maximum allowed")
+	ErrInvalidFileType    = errors.New("invalid file type")
+	ErrInvalidContentType = errors.New("invalid content type")
+	ErrFileTooLarge       = errors.New("file size exceeds maximum allowed")
 
-	ErrSoundNotFound        = errors.New("sound not found")
-	ErrHashtagNotFound      = errors.New("hashtag not found")
+	ErrSoundNotFound   = errors.New("sound not found")
+	ErrHashtagNotFound = errors.New("hashtag not found")
 
-	ErrUnauthorized         = errors.New("unauthorized")
-	ErrForbidden            = errors.New("forbidden")
-	ErrInvalidInput         = errors.New("invalid input")
-	ErrInternalError        = errors.New("internal server error")
+	ErrUnauthorized  = errors.New("unauthorized")
+	ErrForbidden     = errors.New("forbidden")
+	ErrInvalidInput  = errors.New("invalid input")
+	ErrInternalError = errors.New("internal server error")
 )
 
 // ToConnectError converts a domain error to a connect error with appropriate code
@@ -108,4 +108,3 @@ func NewInternalError(message string) *connect.Error {
 func NewFailedPreconditionError(message string) *connect.Error {
 	return connect.NewError(connect.CodeFailedPrecondition, errors.New(message))
 }
-
