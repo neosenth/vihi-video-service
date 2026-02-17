@@ -95,7 +95,7 @@ func (c *UserClient) GetUserSummary(ctx context.Context, userID uuid.UUID) (*mod
 		return nil, nil
 	}
 
-	// Convert to UserSummary
+	// Convert to UserSummary (User has same field names as PublicUser)
 	summary := &models.UserSummary{
 		ID:        userID,
 		Username:  resp.Msg.User.Username,

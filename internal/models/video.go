@@ -59,6 +59,9 @@ type Video struct {
 	UpdatedAt   time.Time  `db:"updated_at"`
 	DeletedAt   *time.Time `db:"deleted_at"` // Soft delete timestamp
 
+	// Gig job: when true, this video is a job posting (vihi-job-service)
+	IsJob bool `db:"is_job"`
+
 	// Joined fields (not stored in videos table)
 	Sound    *Sound       `db:"-"`
 	Hashtags []string     `db:"-"`

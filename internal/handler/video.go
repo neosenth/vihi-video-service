@@ -107,6 +107,9 @@ func (h *VideoServiceHandler) InitiateVideoUpload(
 	if req.Msg.SoundStartMs != nil {
 		input.SoundStartMs = req.Msg.SoundStartMs
 	}
+	if req.Msg.IsJob != nil {
+		input.IsJob = *req.Msg.IsJob
+	}
 
 	output, err := h.videoService.InitiateVideoUpload(ctx, input)
 	if err != nil {
@@ -427,6 +430,9 @@ func (h *VideoServiceHandler) UpdateVideo(
 			PlaceName: req.Msg.GetLocation().GetPlaceName(),
 			PlaceID:   req.Msg.GetLocation().GetPlaceId(),
 		}
+	}
+	if req.Msg.IsJob != nil {
+		input.IsJob = req.Msg.IsJob
 	}
 
 	video, err := h.videoService.UpdateVideo(ctx, input)
@@ -776,6 +782,8 @@ func videoToProto(v *models.Video, cdnDomain string) *videov1.Video {
 	if v.Sound != nil {
 		proto.Sound = soundToProto(v.Sound)
 	}
+
+	proto.IsJob = v.IsJob
 
 	// Set creator if available
 	if v.Creator != nil {

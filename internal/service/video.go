@@ -125,6 +125,7 @@ type InitiateVideoUploadInput struct {
 	Mentions     []string
 	SoundID      *uuid.UUID
 	SoundStartMs *int32
+	IsJob        bool
 }
 
 // InitiateVideoUploadOutput holds output from initiating an upload
@@ -189,6 +190,7 @@ func (s *VideoService) InitiateVideoUpload(ctx context.Context, input InitiateVi
 		Visibility:   visibility,
 		SoundID:      input.SoundID,
 		SoundStartMs: input.SoundStartMs,
+		IsJob:        input.IsJob,
 	}
 
 	// Set location if provided
@@ -885,6 +887,7 @@ type UpdateVideoInput struct {
 	Location   *models.Location
 	Hashtags   []string
 	Mentions   []string
+	IsJob      *bool
 }
 
 // UpdateVideo updates a video's metadata
@@ -938,6 +941,9 @@ func (s *VideoService) UpdateVideo(ctx context.Context, input UpdateVideoInput) 
 		video.LocationLng = &input.Location.Longitude
 		video.PlaceName = &input.Location.PlaceName
 		video.PlaceID = &input.Location.PlaceID
+	}
+	if input.IsJob != nil {
+		video.IsJob = *input.IsJob
 	}
 
 	// Save to database

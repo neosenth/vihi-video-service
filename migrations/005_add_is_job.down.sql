@@ -1,0 +1,2 @@
+DROP INDEX IF EXISTS idx_videos_is_job;
+ALTER TABLE videos DROP COLUMN IF EXISTS is_job;

@@ -24,7 +24,7 @@ func NewVideoRepository(db *sqlx.DB) *VideoRepository {
 	return &VideoRepository{db: db}
 }
 
-const videoSelectColumns = "id, user_id, caption, status, visibility, duration_ms, sound_id, sound_start_ms, location_lat, location_lng, place_name, place_id, view_count, like_count, comment_count, share_count, save_count, metadata, content_hash, published_at, created_at, updated_at, deleted_at"
+const videoSelectColumns = "id, user_id, caption, status, visibility, duration_ms, sound_id, sound_start_ms, location_lat, location_lng, place_name, place_id, view_count, like_count, comment_count, share_count, save_count, metadata, content_hash, published_at, created_at, updated_at, deleted_at, is_job"
 
 // Create inserts a new video into the database
 func (r *VideoRepository) Create(ctx context.Context, video *models.Video) error {
@@ -32,9 +32,9 @@ func (r *VideoRepository) Create(ctx context.Context, video *models.Video) error
 		INSERT INTO videos (
 			id, user_id, caption, status, visibility, duration_ms,
 			sound_id, sound_start_ms, location_lat, location_lng, place_name, place_id,
-			metadata, content_hash, created_at, updated_at
+			metadata, content_hash, is_job, created_at, updated_at
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17
 		)
 	`
 
@@ -48,7 +48,7 @@ func (r *VideoRepository) Create(ctx context.Context, video *models.Video) error
 	_, err := r.db.ExecContext(ctx, query,
 		video.ID, video.UserID, video.Caption, video.Status, video.Visibility, video.DurationMs,
 		video.SoundID, video.SoundStartMs, video.LocationLat, video.LocationLng, video.PlaceName, video.PlaceID,
-		video.Metadata, video.ContentHash, video.CreatedAt, video.UpdatedAt,
+		video.Metadata, video.ContentHash, video.IsJob, video.CreatedAt, video.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create video: %w", err)
@@ -94,7 +94,8 @@ func (r *VideoRepository) Update(ctx context.Context, video *models.Video) error
 			metadata = $17,
 			content_hash = $18,
 			published_at = $19,
-			updated_at = $20
+			is_job = $20,
+			updated_at = $21
 		WHERE id = $1
 	`
 
@@ -104,7 +105,7 @@ func (r *VideoRepository) Update(ctx context.Context, video *models.Video) error
 		video.ID, video.Caption, video.Status, video.Visibility, video.DurationMs,
 		video.SoundID, video.SoundStartMs, video.LocationLat, video.LocationLng, video.PlaceName, video.PlaceID,
 		video.ViewCount, video.LikeCount, video.CommentCount, video.ShareCount, video.SaveCount,
-		video.Metadata, video.ContentHash, video.PublishedAt, video.UpdatedAt,
+		video.Metadata, video.ContentHash, video.PublishedAt, video.IsJob, video.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to update video: %w", err)
