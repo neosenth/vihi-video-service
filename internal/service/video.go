@@ -174,6 +174,16 @@ func (s *VideoService) InitiateVideoUpload(ctx context.Context, input InitiateVi
 	}
 
 	if input.IsJob {
+		if input.Location == nil {
+			return nil, errutil.NewInvalidArgumentError("location is required for job videos")
+		}
+		if input.Location.Latitude < -90 || input.Location.Latitude > 90 {
+			return nil, errutil.NewInvalidArgumentError("location.latitude must be between -90 and 90")
+		}
+		if input.Location.Longitude < -180 || input.Location.Longitude > 180 {
+			return nil, errutil.NewInvalidArgumentError("location.longitude must be between -180 and 180")
+		}
+
 		if input.JobPostReservationID == nil || strings.TrimSpace(*input.JobPostReservationID) == "" {
 			if s.config.RequireJobPostReservation {
 				s.trackJobPostMetric(ctx, "missing_required")
