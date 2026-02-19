@@ -132,6 +132,14 @@ func main() {
 	})
 	logger.Info("Initialized User Service client", "url", cfg.UserService.URL)
 
+	// Initialize Job Service client for reservation validation
+	jobClient := client.NewJobClient(client.JobClientConfig{
+		BaseURL:     cfg.JobService.URL,
+		Timeout:     cfg.JobService.Timeout,
+		ServiceName: cfg.Service.ServiceName,
+	})
+	logger.Info("Initialized Job Service client", "url", cfg.JobService.URL)
+
 	// Initialize repositories
 	videoRepo := repository.NewVideoRepository(db)
 	videoFileRepo := repository.NewVideoFileRepository(db)
@@ -152,11 +160,13 @@ func main() {
 			RedisKeyPrefix:    cfg.Redis.KeyPrefix,
 			MediaAuthSecret:   cfg.Service.MediaAuthSecret,
 			MediaCDNDomain:    cfg.Service.MediaCDNDomain,
+			RequireJobPostReservation: cfg.Service.RequireJobPostReservation,
 		},
 		s3Client,
 		kafkaPublisher,
 		redisClient,
 		userClient,
+		jobClient,
 		videoRepo,
 		videoFileRepo,
 		uploadSessionRepo,

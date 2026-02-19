@@ -22,6 +22,8 @@ var (
 	ErrInvalidFileType    = errors.New("invalid file type")
 	ErrInvalidContentType = errors.New("invalid content type")
 	ErrFileTooLarge       = errors.New("file size exceeds maximum allowed")
+	ErrJobPostReservationRequired = errors.New("job post reservation is required")
+	ErrJobPostReservationInvalid  = errors.New("job post reservation is invalid or expired")
 
 	ErrSoundNotFound   = errors.New("sound not found")
 	ErrHashtagNotFound = errors.New("hashtag not found")
@@ -63,8 +65,12 @@ func ToConnectError(err error) *connect.Error {
 	case errors.Is(err, ErrInvalidFileType),
 		errors.Is(err, ErrInvalidContentType),
 		errors.Is(err, ErrFileTooLarge),
+		errors.Is(err, ErrJobPostReservationRequired),
 		errors.Is(err, ErrInvalidInput):
 		return connect.NewError(connect.CodeInvalidArgument, err)
+
+	case errors.Is(err, ErrJobPostReservationInvalid):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
 
 	case errors.Is(err, ErrVideoProcessingError):
 		return connect.NewError(connect.CodeInternal, err)

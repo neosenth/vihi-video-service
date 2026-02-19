@@ -20,6 +20,7 @@ type Config struct {
 	Kafka       KafkaConfig
 	Service     ServiceConfig
 	UserService UserServiceConfig
+	JobService  JobServiceConfig
 }
 
 // ServerConfig holds server-related configuration
@@ -87,6 +88,7 @@ type ServiceConfig struct {
 	SearchIndexRefreshInterval time.Duration   // Interval for refreshing search index materialized view
 	SearchIndexRefreshEnabled  bool            // Enable/disable search index refresh
 	SearchIndexLockTTL         time.Duration   // TTL for distributed lock during refresh
+	RequireJobPostReservation  bool            // Require reservation_id for is_job upload initiation
 }
 
 // UserServiceConfig holds User Service client configuration
@@ -94,6 +96,12 @@ type UserServiceConfig struct {
 	URL      string
 	Timeout  time.Duration
 	CacheTTL time.Duration
+}
+
+// JobServiceConfig holds Job Service client configuration
+type JobServiceConfig struct {
+	URL     string
+	Timeout time.Duration
 }
 
 // Load loads configuration from environment variables
@@ -158,11 +166,16 @@ func Load() (*Config, error) {
 			SearchIndexRefreshInterval: getEnvDuration("SEARCH_INDEX_REFRESH_INTERVAL", 5*time.Minute),
 			SearchIndexRefreshEnabled:  getEnvBool("SEARCH_INDEX_REFRESH_ENABLED", true),
 			SearchIndexLockTTL:         getEnvDuration("SEARCH_INDEX_LOCK_TTL", 10*time.Minute),
+			RequireJobPostReservation:  getEnvBool("VIDEO_REQUIRE_JOB_POST_RESERVATION", false),
 		},
 		UserService: UserServiceConfig{
 			URL:      getEnv("USER_SERVICE_URL", "http://localhost:8001"),
 			Timeout:  getEnvDuration("USER_SERVICE_TIMEOUT", 5*time.Second),
 			CacheTTL: getEnvDuration("USER_SERVICE_CACHE_TTL", 5*time.Minute),
+		},
+		JobService: JobServiceConfig{
+			URL:     getEnv("JOB_SERVICE_URL", "http://localhost:8011"),
+			Timeout: getEnvDuration("JOB_SERVICE_TIMEOUT", 5*time.Second),
 		},
 	}
 
@@ -248,6 +261,9 @@ func (c *Config) validate() error {
 	// User Service Configuration
 	if c.UserService.URL == "" {
 		return fmt.Errorf("USER_SERVICE_URL is required")
+	}
+	if c.JobService.URL == "" {
+		return fmt.Errorf("JOB_SERVICE_URL is required")
 	}
 
 	return nil

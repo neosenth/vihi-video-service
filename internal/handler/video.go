@@ -110,6 +110,9 @@ func (h *VideoServiceHandler) InitiateVideoUpload(
 	if req.Msg.IsJob != nil {
 		input.IsJob = *req.Msg.IsJob
 	}
+	if req.Msg.JobPostReservationId != nil {
+		input.JobPostReservationID = req.Msg.JobPostReservationId
+	}
 
 	output, err := h.videoService.InitiateVideoUpload(ctx, input)
 	if err != nil {

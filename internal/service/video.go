@@ -51,6 +51,7 @@ type Config struct {
 	RedisKeyPrefix    string        // Prefix for Redis keys
 	MediaAuthSecret   string        // Secret for signing media tokens
 	MediaCDNDomain    string        // Domain for media CDN
+	RequireJobPostReservation bool
 }
 
 // DefaultConfig returns default configuration
@@ -72,6 +73,7 @@ type VideoService struct {
 	kafkaPublisher    *kafka.Publisher
 	redis             *redis.Client
 	userClient        *client.UserClient
+	jobClient         *client.JobClient
 	videoRepo         *repository.VideoRepository
 	videoFileRepo     *repository.VideoFileRepository
 	uploadSessionRepo *repository.UploadSessionRepository
@@ -88,6 +90,7 @@ func NewVideoService(
 	kafkaPublisher *kafka.Publisher,
 	redis *redis.Client,
 	userClient *client.UserClient,
+	jobClient *client.JobClient,
 	videoRepo *repository.VideoRepository,
 	videoFileRepo *repository.VideoFileRepository,
 	uploadSessionRepo *repository.UploadSessionRepository,
@@ -102,6 +105,7 @@ func NewVideoService(
 		kafkaPublisher:    kafkaPublisher,
 		redis:             redis,
 		userClient:        userClient,
+		jobClient:         jobClient,
 		videoRepo:         videoRepo,
 		videoFileRepo:     videoFileRepo,
 		uploadSessionRepo: uploadSessionRepo,
@@ -126,6 +130,7 @@ type InitiateVideoUploadInput struct {
 	SoundID      *uuid.UUID
 	SoundStartMs *int32
 	IsJob        bool
+	JobPostReservationID *string
 }
 
 // InitiateVideoUploadOutput holds output from initiating an upload
@@ -165,6 +170,32 @@ func (s *VideoService) InitiateVideoUpload(ctx context.Context, input InitiateVi
 	if input.Visibility != "" {
 		if err := ValidateVisibility(input.Visibility); err != nil {
 			return nil, err
+		}
+	}
+
+	if input.IsJob {
+		if input.JobPostReservationID == nil || strings.TrimSpace(*input.JobPostReservationID) == "" {
+			if s.config.RequireJobPostReservation {
+				s.trackJobPostMetric(ctx, "missing_required")
+				return nil, errutil.ErrJobPostReservationRequired
+			}
+			s.trackJobPostMetric(ctx, "missing_allowed")
+		} else {
+			if s.jobClient == nil {
+				s.trackJobPostMetric(ctx, "validation_client_missing")
+				return nil, errutil.ErrInternalError
+			}
+			reservationID := strings.TrimSpace(*input.JobPostReservationID)
+			valid, ownerID, _, validationErr := s.jobClient.ValidateJobPostReservation(ctx, reservationID)
+			if validationErr != nil {
+				s.trackJobPostMetric(ctx, "validation_error")
+				return nil, fmt.Errorf("validate job reservation: %w", validationErr)
+			}
+			if !valid || ownerID != input.UserID.String() {
+				s.trackJobPostMetric(ctx, "validation_failed")
+				return nil, errutil.ErrJobPostReservationInvalid
+			}
+			s.trackJobPostMetric(ctx, "validation_success")
 		}
 	}
 
@@ -1791,6 +1822,16 @@ func (s *VideoService) normalizePagination(limit, offset int) (int, int) {
 
 func strPtr(s string) *string {
 	return &s
+}
+
+func (s *VideoService) trackJobPostMetric(ctx context.Context, metric string) {
+	key := fmt.Sprintf("%s:metrics:job_upload:%s:%s", s.config.RedisKeyPrefix, metric, time.Now().UTC().Format("2006-01-02"))
+	pipe := s.redis.TxPipeline()
+	pipe.Incr(ctx, key)
+	pipe.Expire(ctx, key, 14*24*time.Hour)
+	if _, err := pipe.Exec(ctx); err != nil {
+		slog.Warn("Failed to write job-upload metric", "metric", metric, "error", err)
+	}
 }
 
 // UpdateVideoStatusInput holds input for updating video status
