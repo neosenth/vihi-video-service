@@ -235,13 +235,17 @@ func (r *VideoHashtagRepository) GetHashtagsByVideoIDs(ctx context.Context, vide
 		return make(map[uuid.UUID][]*models.Hashtag), nil
 	}
 
-	query := `
+	query, args, err := sqlx.In(`
 		SELECT vh.video_id, h.id, h.name, h.use_count, h.created_at, h.updated_at
 		FROM hashtags h
 		JOIN video_hashtags vh ON h.id = vh.hashtag_id
-		WHERE vh.video_id = ANY($1)
+		WHERE vh.video_id IN (?)
 		ORDER BY vh.video_id, h.name
-	`
+	`, videoIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to build IN query for video hashtags: %w", err)
+	}
+	query = r.db.Rebind(query)
 
 	type hashtagRow struct {
 		VideoID   uuid.UUID `db:"video_id"`
@@ -253,7 +257,7 @@ func (r *VideoHashtagRepository) GetHashtagsByVideoIDs(ctx context.Context, vide
 	}
 
 	var rows []hashtagRow
-	if err := r.db.SelectContext(ctx, &rows, query, videoIDs); err != nil {
+	if err := r.db.SelectContext(ctx, &rows, query, args...); err != nil {
 		return nil, fmt.Errorf("failed to get hashtags for videos: %w", err)
 	}
 
@@ -380,12 +384,16 @@ func (r *VideoMentionRepository) GetMentionedUserIDsByVideoIDs(ctx context.Conte
 		return make(map[uuid.UUID][]uuid.UUID), nil
 	}
 
-	query := `
+	query, args, err := sqlx.In(`
 		SELECT video_id, mentioned_user_id
 		FROM video_mentions
-		WHERE video_id = ANY($1)
+		WHERE video_id IN (?)
 		ORDER BY video_id
-	`
+	`, videoIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to build IN query for video mentions: %w", err)
+	}
+	query = r.db.Rebind(query)
 
 	type mentionRow struct {
 		VideoID         uuid.UUID `db:"video_id"`
@@ -393,7 +401,7 @@ func (r *VideoMentionRepository) GetMentionedUserIDsByVideoIDs(ctx context.Conte
 	}
 
 	var rows []mentionRow
-	if err := r.db.SelectContext(ctx, &rows, query, videoIDs); err != nil {
+	if err := r.db.SelectContext(ctx, &rows, query, args...); err != nil {
 		return nil, fmt.Errorf("failed to get mentions for videos: %w", err)
 	}
 

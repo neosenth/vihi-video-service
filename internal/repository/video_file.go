@@ -89,10 +89,17 @@ func (r *VideoFileRepository) GetByVideoIDs(ctx context.Context, videoIDs []uuid
 		return make(map[uuid.UUID][]*models.VideoFile), nil
 	}
 
-	query := fmt.Sprintf(`SELECT %s FROM video_files WHERE video_id = ANY($1) ORDER BY video_id, created_at`, videoFileSelectColumns)
+	query, args, err := sqlx.In(
+		fmt.Sprintf(`SELECT %s FROM video_files WHERE video_id IN (?) ORDER BY video_id, created_at`, videoFileSelectColumns),
+		videoIDs,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to build IN query for video files: %w", err)
+	}
+	query = r.db.Rebind(query)
 
 	var files []*models.VideoFile
-	if err := r.db.SelectContext(ctx, &files, query, videoIDs); err != nil {
+	if err := r.db.SelectContext(ctx, &files, query, args...); err != nil {
 		return nil, fmt.Errorf("failed to get video files: %w", err)
 	}
 
