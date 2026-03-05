@@ -17,7 +17,7 @@ type Config struct {
 	Database    DatabaseConfig
 	Redis       RedisConfig
 	S3          S3Config
-	Kafka       KafkaConfig
+	NATS        NATSConfig
 	Service     ServiceConfig
 	UserService UserServiceConfig
 	JobService  JobServiceConfig
@@ -65,11 +65,12 @@ type S3Config struct {
 	MultipartSize   int64
 }
 
-// KafkaConfig holds Kafka-related configuration
-type KafkaConfig struct {
-	Brokers         []string
-	ProcessingTopic string
-	StatusTopic     string
+// NATSConfig holds NATS-related configuration
+type NATSConfig struct {
+	Servers         []string
+	AuthToken       string
+	ProcessingSubject string
+	StatusSubject     string
 	WriteTimeout    time.Duration
 	RequiredAcks    int
 }
@@ -146,12 +147,13 @@ func Load() (*Config, error) {
 			UploadExpiry:    getEnvDuration("S3_UPLOAD_EXPIRY", 15*time.Minute),
 			MultipartSize:   getEnvInt64("S3_MULTIPART_SIZE", 100*1024*1024),
 		},
-		Kafka: KafkaConfig{
-			Brokers:         getEnvSlice("KAFKA_BROKERS", []string{"localhost:9092"}),
-			ProcessingTopic: getEnv("KAFKA_PROCESSING_TOPIC", "vihi.video.lifecycle.events.v1"),
-			StatusTopic:     getEnv("KAFKA_STATUS_TOPIC", "vihi.video.processing.events.v1"),
-			WriteTimeout:    getEnvDuration("KAFKA_WRITE_TIMEOUT", 10*time.Second),
-			RequiredAcks:    getEnvInt("KAFKA_REQUIRED_ACKS", -1),
+		NATS: NATSConfig{
+			Servers:         getEnvSlice("NATS_SERVERS", []string{"nats://localhost:4222"}),
+			AuthToken:       getEnv("NATS_AUTH_TOKEN", ""),
+			ProcessingSubject: getEnv("NATS_SUBJECT_PROCESSING", "vihi.video.lifecycle.events.v1"),
+			StatusSubject:     getEnv("NATS_SUBJECT_STATUS", "vihi.video.processing.events.v1"),
+			WriteTimeout:    getEnvDuration("NATS_PUBLISH_TIMEOUT", 10*time.Second),
+			RequiredAcks:    getEnvInt("NATS_REQUIRED_ACKS", -1),
 		},
 		Service: ServiceConfig{
 			MaxVideoSize:               getEnvInt64("MAX_VIDEO_SIZE", 500*1024*1024),
@@ -214,15 +216,18 @@ func (c *Config) validate() error {
 		return fmt.Errorf("DB_MAX_IDLE_CONNS must be positive")
 	}
 
-	// Kafka Configuration
-	if len(c.Kafka.Brokers) == 0 {
-		return fmt.Errorf("KAFKA_BROKERS is required")
+	// NATS Configuration
+	if len(c.NATS.Servers) == 0 {
+		return fmt.Errorf("NATS_SERVERS is required")
 	}
-	if c.Kafka.ProcessingTopic == "" {
-		return fmt.Errorf("KAFKA_PROCESSING_TOPIC is required")
+	if c.NATS.AuthToken == "" {
+		return fmt.Errorf("NATS_AUTH_TOKEN is required")
 	}
-	if c.Kafka.StatusTopic == "" {
-		return fmt.Errorf("KAFKA_STATUS_TOPIC is required")
+	if c.NATS.ProcessingSubject == "" {
+		return fmt.Errorf("NATS_SUBJECT_PROCESSING is required")
+	}
+	if c.NATS.StatusSubject == "" {
+		return fmt.Errorf("NATS_SUBJECT_STATUS is required")
 	}
 
 	// Server Configuration

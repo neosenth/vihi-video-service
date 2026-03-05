@@ -26,7 +26,7 @@ import (
 	"vihi-video-service/internal/repository"
 	"vihi-video-service/internal/service"
 	"vihi-video-service/pkg/distributed"
-	"vihi-video-service/pkg/kafka"
+	natspkg "vihi-video-service/pkg/nats"
 	"vihi-video-service/pkg/s3"
 
 	"git.xsenth.com/neosenth/vihi-gen-go/video/v1/videov1connect"
@@ -109,19 +109,20 @@ func main() {
 	}
 	logger.Info("Initialized S3 client")
 
-	// Initialize Kafka publisher
-	kafkaPublisher, err := kafka.NewPublisher(kafka.PublisherConfig{
-		Brokers:         cfg.Kafka.Brokers,
-		ProcessingTopic: cfg.Kafka.ProcessingTopic,
-		StatusTopic:     cfg.Kafka.StatusTopic,
-		WriteTimeout:    cfg.Kafka.WriteTimeout,
-		RequiredAcks:    cfg.Kafka.RequiredAcks,
+	// Initialize NATS publisher
+	natsPublisher, err := natspkg.NewPublisher(natspkg.PublisherConfig{
+		Servers:           cfg.NATS.Servers,
+		AuthToken:         cfg.NATS.AuthToken,
+		ProcessingSubject: cfg.NATS.ProcessingSubject,
+		StatusSubject:     cfg.NATS.StatusSubject,
+		WriteTimeout:      cfg.NATS.WriteTimeout,
+		RequiredAcks:      cfg.NATS.RequiredAcks,
 	})
 	if err != nil {
-		log.Fatalf("Failed to initialize Kafka publisher: %v", err)
+		log.Fatalf("Failed to initialize NATS publisher: %v", err)
 	}
-	defer kafkaPublisher.Close()
-	logger.Info("Initialized Kafka publisher")
+	defer natsPublisher.Close()
+	logger.Info("Initialized NATS publisher")
 
 	// Initialize User Service client
 	userClient := client.NewUserClient(client.UserClientConfig{
@@ -163,7 +164,7 @@ func main() {
 			RequireJobPostReservation: cfg.Service.RequireJobPostReservation,
 		},
 		s3Client,
-		kafkaPublisher,
+		natsPublisher,
 		redisClient,
 		userClient,
 		jobClient,

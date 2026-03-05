@@ -163,7 +163,7 @@ Request:
 - thumbnailUrl present
 
 ⚠️ If status stuck in PROCESSING for >60s:
-- Check Kafka: docker logs vihi-kafka
+- Check NATS: docker logs vihi-nats
 - Check video service logs
 - Verify processing service running
 ```
@@ -492,11 +492,11 @@ Test: ab -n 100 -c 10 [endpoint]
 **Solution:** Add header with valid user ID
 
 ### Issue: Video stuck in PROCESSING
-**Cause:** Kafka not running or processing service down
+**Cause:** NATS not running or processing service down
 **Solution:**
 ```bash
-docker ps | grep kafka
-docker restart vihi-kafka
+docker ps | grep nats
+docker restart vihi-nats
 # Check processing service logs
 ```
 
@@ -566,12 +566,10 @@ When a test fails, check in this order:
    GET video:video-id
    ```
 
-6. **Kafka Messages**
+6. **NATS Messages**
    ```bash
-   docker exec -it vihi-kafka kafka-console-consumer \
-     --bootstrap-server localhost:9092 \
-     --topic video-processing \
-     --from-beginning
+   nats --server nats://localhost:4222 stream view VIDEO_EVENTS \
+     --subject vihi.video.lifecycle.events.v1 --count 20
    ```
 
 7. **R2 Storage**

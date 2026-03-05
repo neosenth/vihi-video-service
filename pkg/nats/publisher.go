@@ -1,20 +1,22 @@
-package kafka
+package nats
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/segmentio/kafka-go"
+	"github.com/nats-io/nats.go"
 )
 
-// PublisherConfig holds the Kafka publisher configuration
+// PublisherConfig holds the NATS publisher configuration
 type PublisherConfig struct {
-	Brokers         []string
-	ProcessingTopic string
-	StatusTopic     string
+	Servers         []string
+	AuthToken       string
+	ProcessingSubject string
+	StatusSubject     string
 	WriteTimeout    time.Duration
 	RequiredAcks    int
 	MaxRetries      int
@@ -22,18 +24,25 @@ type PublisherConfig struct {
 	BatchTimeout    time.Duration
 }
 
-// Publisher handles publishing video processing events to Kafka
+// Publisher handles publishing video processing events to NATS
 type Publisher struct {
-	processingWriter *kafka.Writer
-	statusWriter     *kafka.Writer
-	processingTopic  string
-	statusTopic      string
+	nc              *nats.Conn
+	js              nats.JetStreamContext
+	processingSubject string
+	statusSubject     string
 }
 
-// NewPublisher creates a new Kafka publisher
+// NewPublisher creates a new NATS publisher
 func NewPublisher(cfg PublisherConfig) (*Publisher, error) {
-	if len(cfg.Brokers) == 0 {
-		return nil, fmt.Errorf("no Kafka brokers configured")
+	if len(cfg.Servers) == 0 {
+		return nil, fmt.Errorf("no NATS servers configured")
+	}
+	natsServers := strings.Join(cfg.Servers, ",")
+	if strings.TrimSpace(natsServers) == "" {
+		return nil, fmt.Errorf("NATS server URL is empty")
+	}
+	if strings.TrimSpace(cfg.AuthToken) == "" {
+		return nil, fmt.Errorf("NATS auth token is empty")
 	}
 
 	writeTimeout := cfg.WriteTimeout
@@ -51,53 +60,33 @@ func NewPublisher(cfg PublisherConfig) (*Publisher, error) {
 		batchTimeout = 100 * time.Millisecond
 	}
 
-	requiredAcks := kafka.RequireAll
-	if cfg.RequiredAcks == 1 {
-		requiredAcks = kafka.RequireOne
-	} else if cfg.RequiredAcks == 0 {
-		requiredAcks = kafka.RequireNone
+	nc, err := nats.Connect(natsServers, nats.Token(cfg.AuthToken), nats.Name("vihi-video-service-publisher"))
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to NATS: %w", err)
 	}
-
-	processingWriter := &kafka.Writer{
-		Addr:         kafka.TCP(cfg.Brokers...),
-		Topic:        cfg.ProcessingTopic,
-		Balancer:     &kafka.LeastBytes{},
-		WriteTimeout: writeTimeout,
-		RequiredAcks: requiredAcks,
-		BatchSize:    batchSize,
-		BatchTimeout: batchTimeout,
-		Async:        false,
+	js, err := nc.JetStream(nats.PublishAsyncMaxPending(batchSize))
+	if err != nil {
+		nc.Close()
+		return nil, fmt.Errorf("failed to create JetStream context: %w", err)
 	}
-
-	statusWriter := &kafka.Writer{
-		Addr:         kafka.TCP(cfg.Brokers...),
-		Topic:        cfg.StatusTopic,
-		Balancer:     &kafka.LeastBytes{},
-		WriteTimeout: writeTimeout,
-		RequiredAcks: requiredAcks,
-		BatchSize:    batchSize,
-		BatchTimeout: batchTimeout,
-		Async:        false,
-	}
+	_ = writeTimeout
+	_ = batchTimeout
 
 	return &Publisher{
-		processingWriter: processingWriter,
-		statusWriter:     statusWriter,
-		processingTopic:  cfg.ProcessingTopic,
-		statusTopic:      cfg.StatusTopic,
+		nc:              nc,
+		js:              js,
+		processingSubject: cfg.ProcessingSubject,
+		statusSubject:     cfg.StatusSubject,
 	}, nil
 }
 
-// Close closes the Kafka writers
+// Close closes the NATS connection
 func (p *Publisher) Close() error {
-	var err error
-	if e := p.processingWriter.Close(); e != nil {
-		err = e
+	if p == nil || p.nc == nil {
+		return nil
 	}
-	if e := p.statusWriter.Close(); e != nil {
-		err = e
-	}
-	return err
+	p.nc.Close()
+	return nil
 }
 
 // VideoUploadCompletedEvent is published when a video upload is confirmed
@@ -162,7 +151,7 @@ func (p *Publisher) PublishVideoDeleted(ctx context.Context, event VideoDeletedE
 	return p.publishToProcessing(ctx, event.VideoID.String(), event)
 }
 
-// publishToProcessing publishes a message to the processing topic
+// publishToProcessing publishes a message to the processing subject
 func (p *Publisher) publishToProcessing(ctx context.Context, key string, event interface{}) error {
 	// Wrap in CloudEvents Envelope
 	// We need to inspect the event to set the correct Type, but for now we'll use a generic mapping or rely on the Type field inside the event if possible.
@@ -202,13 +191,17 @@ func (p *Publisher) publishToProcessing(ctx context.Context, key string, event i
 		return fmt.Errorf("failed to marshal CloudEvent: %w", err)
 	}
 
-	msg := kafka.Message{
-		Key:   []byte(key),
-		Value: value,
+	msg := &nats.Msg{
+		Subject: p.processingSubject,
+		Data:    value,
+		Header: nats.Header{
+			"X-Message-Key": []string{key},
+			"Nats-Msg-Id":   []string{ce.ID},
+		},
 	}
 
-	if err := p.processingWriter.WriteMessages(ctx, msg); err != nil {
-		return fmt.Errorf("failed to publish to processing topic: %w", err)
+	if _, err := p.js.PublishMsg(msg, nats.Context(ctx)); err != nil {
+		return fmt.Errorf("failed to publish to processing subject: %w", err)
 	}
 
 	return nil
@@ -224,7 +217,7 @@ type CloudEventEnvelope struct {
 	Data        json.RawMessage `json:"data"`
 }
 
-// publishToStatus publishes a message to the status topic
+// publishToStatus publishes a message to the status subject
 func (p *Publisher) publishToStatus(ctx context.Context, key string, event interface{}) error {
 	dataBytes, err := json.Marshal(event)
 	if err != nil {
@@ -252,13 +245,17 @@ func (p *Publisher) publishToStatus(ctx context.Context, key string, event inter
 		return fmt.Errorf("failed to marshal CloudEvent: %w", err)
 	}
 
-	msg := kafka.Message{
-		Key:   []byte(key),
-		Value: value,
+	msg := &nats.Msg{
+		Subject: p.statusSubject,
+		Data:    value,
+		Header: nats.Header{
+			"X-Message-Key": []string{key},
+			"Nats-Msg-Id":   []string{ce.ID},
+		},
 	}
 
-	if err := p.statusWriter.WriteMessages(ctx, msg); err != nil {
-		return fmt.Errorf("failed to publish to status topic: %w", err)
+	if _, err := p.js.PublishMsg(msg, nats.Context(ctx)); err != nil {
+		return fmt.Errorf("failed to publish to status subject: %w", err)
 	}
 
 	return nil

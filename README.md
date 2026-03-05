@@ -22,7 +22,7 @@ Video management service for the Vihi short video platform. Handles video upload
   - Sound search
 
 - **Processing Integration**
-  - Kafka events for video processing pipeline
+  - NATS events for video processing pipeline
   - Processing status tracking
   - Multiple quality outputs (1080p, 720p, 480p)
 
@@ -43,7 +43,7 @@ Video management service for the Vihi short video platform. Handles video upload
             │
             ▼
       ┌──────────┐
-      │  Kafka   │───▶ Media Service (processing)
+      │  NATS    │───▶ Media Service (processing)
       └──────────┘
 ```
 
@@ -52,7 +52,7 @@ Video management service for the Vihi short video platform. Handles video upload
 - Go 1.25+
 - PostgreSQL 15+
 - Redis 7+
-- Kafka
+- NATS
 - MinIO or AWS S3
 - golang-migrate CLI
 
@@ -107,7 +107,7 @@ make run
 | `S3_VIDEO_BUCKET` | Bucket for videos | `vihi-videos` |
 | `S3_THUMBNAIL_BUCKET` | Bucket for thumbnails | `vihi-thumbnails` |
 | `S3_SOUND_BUCKET` | Bucket for sounds | `vihi-sounds` |
-| `KAFKA_BROKERS` | Kafka broker addresses | `localhost:9092` |
+| `NATS_SERVERS` | NATS server URLs | `nats://localhost:4222` |
 | `USER_SERVICE_URL` | User service URL | `http://localhost:8001` |
 | `MAX_VIDEO_SIZE` | Max video size in bytes | `524288000` (500MB) |
 | `MAX_THUMBNAIL_SIZE` | Max thumbnail size | `5242880` (5MB) |
@@ -181,7 +181,7 @@ POST /video.v1.VideoService/IncrementViewCount
 2. Server → Returns presigned S3 URL + video_id
 3. Client → PUT to S3 presigned URL
 4. Client → ConfirmUpload(video_id, etag)
-5. Server → Publishes Kafka event for processing
+5. Server → Publishes NATS event for processing
 ```
 
 ### Fallback: Server-Proxied Upload
@@ -189,7 +189,7 @@ POST /video.v1.VideoService/IncrementViewCount
 ```
 1. Client → UploadVideoDirect(video_data, metadata)
 2. Server → Uploads to S3, creates record
-3. Server → Publishes Kafka event for processing
+3. Server → Publishes NATS event for processing
 ```
 
 ## Makefile Commands
@@ -236,7 +236,7 @@ make docker-build      # Build Docker image
 - `video_mentions` - User mentions in videos
 - `upload_sessions` - Multipart upload tracking
 
-## Kafka Events
+## NATS Events
 
 ### Published Topics
 
@@ -264,7 +264,7 @@ vihi-video-service/
 │   └── service/video.go        # Business logic
 ├── pkg/
 │   ├── s3/client.go            # S3 operations
-│   ├── kafka/publisher.go      # Kafka publishing
+│   ├── nats/publisher.go       # NATS publishing
 │   └── errutil/errors.go       # Error utilities
 ├── migrations/                 # SQL migrations
 ├── Dockerfile

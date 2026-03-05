@@ -17,7 +17,7 @@ import (
 	"vihi-video-service/internal/models"
 	"vihi-video-service/internal/repository"
 	"vihi-video-service/pkg/errutil"
-	"vihi-video-service/pkg/kafka"
+	natspkg "vihi-video-service/pkg/nats"
 	"vihi-video-service/pkg/s3"
 )
 
@@ -70,7 +70,7 @@ func DefaultConfig() Config {
 type VideoService struct {
 	config            Config
 	s3Client          *s3.Client
-	kafkaPublisher    *kafka.Publisher
+	natsPublisher     *natspkg.Publisher
 	redis             *redis.Client
 	userClient        *client.UserClient
 	jobClient         *client.JobClient
@@ -87,7 +87,7 @@ type VideoService struct {
 func NewVideoService(
 	config Config,
 	s3Client *s3.Client,
-	kafkaPublisher *kafka.Publisher,
+	natsPublisher *natspkg.Publisher,
 	redis *redis.Client,
 	userClient *client.UserClient,
 	jobClient *client.JobClient,
@@ -102,7 +102,7 @@ func NewVideoService(
 	return &VideoService{
 		config:            config,
 		s3Client:          s3Client,
-		kafkaPublisher:    kafkaPublisher,
+		natsPublisher:     natsPublisher,
 		redis:             redis,
 		userClient:        userClient,
 		jobClient:         jobClient,
@@ -428,12 +428,12 @@ func (s *VideoService) ConfirmVideoUpload(ctx context.Context, input ConfirmVide
 			"error", err)
 	}
 
-	// Publish processing event to Kafka
+	// Publish processing event to NATS
 	processingJobID := uuid.New().String()
-	event := kafka.VideoUploadCompletedEvent{
+	event := natspkg.VideoUploadCompletedEvent{
 		VideoID: video.ID,
 		UserID:  video.UserID,
-		SourceFile: kafka.FileReference{
+		SourceFile: natspkg.FileReference{
 			Bucket: session.S3Bucket,
 			Key:    session.S3Key,
 		},
@@ -441,8 +441,8 @@ func (s *VideoService) ConfirmVideoUpload(ctx context.Context, input ConfirmVide
 		ExtractAudio:       true,
 	}
 
-	if err := s.kafkaPublisher.PublishVideoUploadCompleted(ctx, event); err != nil {
-		slog.Error("Failed to publish Kafka event",
+	if err := s.natsPublisher.PublishVideoUploadCompleted(ctx, event); err != nil {
+		slog.Error("Failed to publish NATS event",
 			"video_id", video.ID,
 			"event_type", "video.upload.completed",
 			"error", err)
@@ -450,7 +450,7 @@ func (s *VideoService) ConfirmVideoUpload(ctx context.Context, input ConfirmVide
 	} else {
 		slog.Info("Published processing event",
 			"video_id", video.ID,
-			"topic", "video-processing")
+			"subject", "video-processing")
 	}
 
 	return &ConfirmVideoUploadOutput{
@@ -627,12 +627,12 @@ func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoD
 		return nil, fmt.Errorf("failed to create video file record: %w", err)
 	}
 
-	// Publish processing event to Kafka
+	// Publish processing event to NATS
 	processingJobID := uuid.New().String()
-	event := kafka.VideoUploadCompletedEvent{
+	event := natspkg.VideoUploadCompletedEvent{
 		VideoID: video.ID,
 		UserID:  video.UserID,
-		SourceFile: kafka.FileReference{
+		SourceFile: natspkg.FileReference{
 			Bucket: s3Bucket,
 			Key:    s3Key,
 		},
@@ -641,8 +641,8 @@ func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoD
 		Metadata:           map[string]string{"etag": etag},
 	}
 
-	if err := s.kafkaPublisher.PublishVideoUploadCompleted(ctx, event); err != nil {
-		slog.Error("Failed to publish Kafka event",
+	if err := s.natsPublisher.PublishVideoUploadCompleted(ctx, event); err != nil {
+		slog.Error("Failed to publish NATS event",
 			"video_id", video.ID,
 			"event_type", "video.upload.completed",
 			"error", err)
@@ -650,7 +650,7 @@ func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoD
 	} else {
 		slog.Info("Published processing event",
 			"video_id", video.ID,
-			"topic", "video-processing")
+			"subject", "video-processing")
 	}
 
 	return &ConfirmVideoUploadOutput{
@@ -776,16 +776,16 @@ func (s *VideoService) ConfirmThumbnailUpload(ctx context.Context, input Confirm
 	}
 
 	// Publish thumbnail event
-	event := kafka.ThumbnailUploadedEvent{
+	event := natspkg.ThumbnailUploadedEvent{
 		VideoID: input.VideoID,
-		ThumbnailFile: kafka.FileReference{
+		ThumbnailFile: natspkg.FileReference{
 			Bucket: s3Bucket,
 			Key:    s3Key,
 		},
 	}
 
-	if err := s.kafkaPublisher.PublishThumbnailUploaded(ctx, event); err != nil {
-		slog.Error("Failed to publish Kafka event",
+	if err := s.natsPublisher.PublishThumbnailUploaded(ctx, event); err != nil {
+		slog.Error("Failed to publish NATS event",
 			"video_id", input.VideoID,
 			"event_type", "thumbnail.upload.completed",
 			"error", err)
@@ -793,7 +793,7 @@ func (s *VideoService) ConfirmThumbnailUpload(ctx context.Context, input Confirm
 	} else {
 		slog.Info("Published thumbnail upload event",
 			"video_id", input.VideoID,
-			"topic", "video-processing")
+			"subject", "video-processing")
 	}
 
 	// Reload video with files
@@ -1041,22 +1041,22 @@ func (s *VideoService) DeleteVideo(ctx context.Context, videoID, userID uuid.UUI
 	s.redis.Del(ctx, cacheKey)
 
 	// Publish deletion event for cleanup
-	fileRefs := make([]kafka.FileReference, len(files))
+	fileRefs := make([]natspkg.FileReference, len(files))
 	for i, f := range files {
-		fileRefs[i] = kafka.FileReference{
+		fileRefs[i] = natspkg.FileReference{
 			Bucket: f.S3Bucket,
 			Key:    f.S3Key,
 		}
 	}
 
-	event := kafka.VideoDeletedEvent{
+	event := natspkg.VideoDeletedEvent{
 		VideoID: videoID,
 		UserID:  userID,
 		Files:   fileRefs,
 	}
 
-	if err := s.kafkaPublisher.PublishVideoDeleted(ctx, event); err != nil {
-		slog.Error("Failed to publish Kafka event",
+	if err := s.natsPublisher.PublishVideoDeleted(ctx, event); err != nil {
+		slog.Error("Failed to publish NATS event",
 			"video_id", videoID,
 			"event_type", "video.deleted",
 			"error", err)
@@ -1064,7 +1064,7 @@ func (s *VideoService) DeleteVideo(ctx context.Context, videoID, userID uuid.UUI
 	} else {
 		slog.Info("Published deletion event",
 			"video_id", videoID,
-			"topic", "video-processing")
+			"subject", "video-processing")
 	}
 
 	return nil
