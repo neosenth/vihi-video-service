@@ -1,0 +1,3 @@
+DROP TABLE IF EXISTS processing_metrics CASCADE;
+DROP TABLE IF EXISTS processing_tasks CASCADE;
+DROP TABLE IF EXISTS processing_jobs CASCADE;
