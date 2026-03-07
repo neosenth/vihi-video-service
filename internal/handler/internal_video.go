@@ -30,13 +30,13 @@ func NewInternalVideoServiceHandler(videoService *service.VideoService) *Interna
 // Ensure we implement the interface
 var _ videov1connect.InternalVideoServiceHandler = (*InternalVideoServiceHandler)(nil)
 
-// UpdateVideoStatus updates the processing status of a video (called by media-service)
+// UpdateVideoStatus updates the processing status of a video (called by vihi-video-worker)
 func (h *InternalVideoServiceHandler) UpdateVideoStatus(
 	ctx context.Context,
 	req *connect.Request[videov1.UpdateVideoStatusRequest],
 ) (*connect.Response[videov1.UpdateVideoStatusResponse], error) {
 	// TODO: Add service-to-service authentication check
-	// For now, we trust that this is only called by media-service
+	// For now, we trust that this is only called by vihi-video-worker
 
 	videoID, err := uuid.Parse(req.Msg.GetVideoId())
 	if err != nil {
@@ -68,7 +68,7 @@ func (h *InternalVideoServiceHandler) UpdateVideoStatus(
 	}), nil
 }
 
-// AddVideoFile registers a processed video file (called by media-service)
+// AddVideoFile registers a processed video file (called by vihi-video-worker)
 func (h *InternalVideoServiceHandler) AddVideoFile(
 	ctx context.Context,
 	req *connect.Request[videov1.AddVideoFileRequest],
@@ -115,7 +115,7 @@ func (h *InternalVideoServiceHandler) AddVideoFile(
 	}), nil
 }
 
-// BatchAddVideoFiles registers multiple processed video files (called by media-service)
+// BatchAddVideoFiles registers multiple processed video files (called by vihi-video-worker)
 func (h *InternalVideoServiceHandler) BatchAddVideoFiles(
 	ctx context.Context,
 	req *connect.Request[videov1.BatchAddVideoFilesRequest],

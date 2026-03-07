@@ -1851,7 +1851,7 @@ type UpdateVideoStatusInput struct {
 	ErrorMessage *string
 }
 
-// UpdateVideoStatus updates the processing status of a video (called by media-service)
+// UpdateVideoStatus updates the processing status of a video (called by vihi-video-worker)
 func (s *VideoService) UpdateVideoStatus(ctx context.Context, input UpdateVideoStatusInput) error {
 	// Get video
 	video, err := s.videoRepo.GetByID(ctx, input.VideoID)
@@ -1899,7 +1899,7 @@ type AddVideoFileInput struct {
 	Bitrate    *int64
 }
 
-// AddVideoFile registers a processed video file (called by media-service)
+// AddVideoFile registers a processed video file (called by vihi-video-worker)
 func (s *VideoService) AddVideoFile(ctx context.Context, input AddVideoFileInput) (uuid.UUID, error) {
 	// Verify video exists
 	video, err := s.videoRepo.GetByID(ctx, input.VideoID)

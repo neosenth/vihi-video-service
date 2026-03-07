@@ -31,7 +31,7 @@ Video management service for the Vihi short video platform. Handles video upload
 ```
 ┌─────────────┐     ┌─────────────────┐     ┌─────────────┐
 │   Gateway   │────▶│  Video Service  │────▶│  PostgreSQL │
-│   (8080)    │     │     (8002)      │     │ (vihi_video)│
+│   (8080)    │     │     (8002)      │     │ (vihi_video_db)│
 └─────────────┘     └─────────────────┘     └─────────────┘
                             │
             ┌───────────────┼───────────────┐
@@ -71,7 +71,7 @@ cp env.example .env
 
 ```bash
 # Create database (if not using docker-compose init script)
-docker exec -it vihi-postgres psql -U vihi -c "CREATE DATABASE vihi_video;"
+docker exec -it vihi-postgres psql -U vihi -c "CREATE DATABASE vihi_video_db;"
 
 # Run migrations
 make migrate-up
@@ -99,7 +99,7 @@ make run
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `SERVER_PORT` | Server port | `8002` |
-| `DATABASE_URL` | PostgreSQL connection string | `postgres://vihi:vihi123@localhost:5432/vihi_video?sslmode=disable` |
+| `DATABASE_URL` | PostgreSQL connection string | `postgres://vihi:vihi123@localhost:5432/vihi_video_db?sslmode=disable` |
 | `REDIS_URL` | Redis address | `localhost:6379` |
 | `S3_ENDPOINT` | S3/MinIO endpoint | `http://localhost:9000` |
 | `S3_ACCESS_KEY_ID` | S3 access key | - |

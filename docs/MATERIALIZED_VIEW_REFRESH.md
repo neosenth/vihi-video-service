@@ -146,7 +146,7 @@ command: >
    # Add to ~/.bashrc or ~/.zshrc
    export DB_HOST=localhost
    export DB_PORT=5432
-   export DB_NAME=vihi_video
+   export DB_NAME=vihi_video_db
    export DB_USER=vihi
    export DB_PASSWORD=vihi123
    ```
@@ -163,7 +163,7 @@ command: >
 
    Or with environment variables:
    ```cron
-   */10 * * * * DB_HOST=localhost DB_PORT=5432 DB_NAME=vihi_video DB_USER=vihi DB_PASSWORD=vihi123 /path/to/vihi-video-service/scripts/refresh-search-index.sh >> /var/log/video-search-refresh.log 2>&1
+   */10 * * * * DB_HOST=localhost DB_PORT=5432 DB_NAME=vihi_video_db DB_USER=vihi DB_PASSWORD=vihi123 /path/to/vihi-video-service/scripts/refresh-search-index.sh >> /var/log/video-search-refresh.log 2>&1
    ```
 
 4. **Verify:**
@@ -239,14 +239,14 @@ You can also refresh manually when needed:
 ### Using psql
 
 ```bash
-psql -h localhost -U vihi -d vihi_video \
+psql -h localhost -U vihi -d vihi_video_db \
   -c "REFRESH MATERIALIZED VIEW CONCURRENTLY video_search_index;"
 ```
 
 ### Using the Script
 
 ```bash
-DB_HOST=localhost DB_PORT=5432 DB_NAME=vihi_video \
+DB_HOST=localhost DB_PORT=5432 DB_NAME=vihi_video_db \
 DB_USER=vihi DB_PASSWORD=vihi123 \
 ./scripts/refresh-search-index.sh
 ```
@@ -352,7 +352,7 @@ Set up alerts for:
 migrate -path migrations -database "postgres://..." up
 
 # Or manually
-psql -d vihi_video -f migrations/003_video_search_improvements.up.sql
+psql -d vihi_video_db -f migrations/003_video_search_improvements.up.sql
 ```
 
 ### Error: "cannot refresh materialized view concurrently"

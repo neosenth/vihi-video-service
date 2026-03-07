@@ -27,8 +27,8 @@ echo "5. Sample processing messages:"
 docker exec vihi-nats nats --server "$NATS_SERVER" --token "$NATS_AUTH_TOKEN" stream view VIDEO_EVENTS --subject "vihi.video.processing.events.v1" --count 5
 echo ""
 
-echo "6. Consumer details (media-service durable):"
-docker exec vihi-nats nats --server "$NATS_SERVER" --token "$NATS_AUTH_TOKEN" consumer info VIDEO_EVENTS media-service || echo "Consumer not found"
+echo "6. Consumer details (vihi-video-worker durable):"
+docker exec vihi-nats nats --server "$NATS_SERVER" --token "$NATS_AUTH_TOKEN" consumer info VIDEO_EVENTS vihi-video-worker || echo "Consumer not found"
 echo ""
 
 echo "7. NATS server check:"

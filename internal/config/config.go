@@ -292,7 +292,7 @@ func getDatabaseURL() string {
 	port := getEnv("DB_PORT", "5432")
 	user := getEnv("DB_USER", "vihi")
 	password := getEnv("DB_PASSWORD", "vihi123")
-	name := getEnv("DB_NAME", "vihi_video")
+	name := getEnv("DB_NAME", "vihi_video_db")
 	sslmode := getEnv("DB_SSLMODE", "disable")
 
 	return fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=%s",

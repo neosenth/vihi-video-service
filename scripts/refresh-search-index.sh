@@ -7,7 +7,7 @@ set -e
 # Default values (can be overridden by environment variables)
 DB_HOST="${DB_HOST:-localhost}"
 DB_PORT="${DB_PORT:-5432}"
-DB_NAME="${DB_NAME:-vihi_video}"
+DB_NAME="${DB_NAME:-vihi_video_db}"
 DB_USER="${DB_USER:-vihi}"
 DB_PASSWORD="${DB_PASSWORD:-vihi123}"
 
