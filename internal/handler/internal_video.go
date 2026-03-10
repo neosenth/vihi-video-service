@@ -293,9 +293,7 @@ func (h *InternalVideoServiceHandler) BatchGetPlaybackURLs(
 			VideoId:      e.VideoID.String(),
 			HlsUrl:       e.HlsUrl,
 			ThumbnailUrl: e.ThumbnailUrl,
-			VttUrl:       e.VttUrl,
 			Caption:      e.Caption,
-			PreviewUrl:   e.PreviewUrl,
 		}
 	}
 	return connect.NewResponse(&videov1.BatchGetPlaybackURLsResponse{Entries: protoEntries}), nil

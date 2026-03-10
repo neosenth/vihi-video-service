@@ -672,8 +672,6 @@ func (h *VideoServiceHandler) GetPlaybackURLs(
 		Qualities:    qualities,
 		HlsUrl:       urls.HlsUrl,
 		ThumbnailUrl: urls.ThumbnailUrl,
-		PreviewUrl:   urls.PreviewUrl,
-		VttUrl:       urls.VttUrl,
 	}
 
 	// Set cookie for HLS playback if token is present
@@ -747,23 +745,6 @@ func videoToProto(v *models.Video, cdnDomain string) *videov1.Video {
 		if f.FileType == models.FileTypeThumbnail {
 			proto.ThumbnailUrl = generateURL(f.S3Key)
 			break
-		}
-	}
-
-	// Find primary video URL
-	// Prefer HLS, then highest quality progressive
-	for _, f := range v.Files {
-		if f.FileType == models.FileTypeHLS {
-			proto.VideoUrl = generateURL(f.S3Key)
-			break
-		}
-	}
-	if proto.VideoUrl == "" {
-		for _, f := range v.Files {
-			if f.FileType == models.FileTypeSource || f.FileType == models.FileTypeProgressive {
-				proto.VideoUrl = generateURL(f.S3Key)
-				break
-			}
 		}
 	}
 

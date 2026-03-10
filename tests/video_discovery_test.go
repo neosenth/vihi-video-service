@@ -37,7 +37,6 @@ type VideoSummary struct {
 	Status       string   `json:"status"`
 	Visibility   string   `json:"visibility"`
 	ThumbnailURL string   `json:"thumbnailUrl"`
-	VideoURL     string   `json:"videoUrl"`
 	Hashtags     []string `json:"hashtags"`
 	ViewCount    string   `json:"viewCount"`
 	LikeCount    string   `json:"likeCount"`

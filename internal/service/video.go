@@ -1436,10 +1436,6 @@ func (s *VideoService) GetPlaybackURLs(ctx context.Context, videoID uuid.UUID, u
 		switch f.FileType {
 		case models.FileTypeThumbnail:
 			output.ThumbnailUrl = url
-		case models.FileTypePreview:
-			output.PreviewUrl = url
-		case models.FileTypeVTT:
-			output.VttUrl = url
 		case models.FileTypeHLS:
 			output.HlsUrl = url
 		case models.FileTypeProgressive, models.FileTypeSource:
@@ -1473,9 +1469,7 @@ type VideoPlaybackInfoOutput struct {
 	VideoID      uuid.UUID
 	HlsUrl       string
 	ThumbnailUrl string
-	VttUrl       string
 	Caption      string
-	PreviewUrl   string
 }
 
 // BatchGetPlaybackURLs returns playback URLs and caption for multiple videos (internal use, e.g. feed enrichment).
@@ -1512,10 +1506,6 @@ func (s *VideoService) BatchGetPlaybackURLs(ctx context.Context, videoIDs []uuid
 			switch f.FileType {
 			case models.FileTypeThumbnail:
 				info.ThumbnailUrl = url
-			case models.FileTypePreview:
-				info.PreviewUrl = url
-			case models.FileTypeVTT:
-				info.VttUrl = url
 			case models.FileTypeHLS:
 				info.HlsUrl = url
 			}
@@ -1531,8 +1521,6 @@ type PlaybackURLsOutput struct {
 	Qualities    []VideoQualityOutput
 	HlsUrl       string
 	ThumbnailUrl string
-	PreviewUrl   string
-	VttUrl       string // URL for Seek Preview VTT
 	Caption      string // Video description/caption
 	Token        string // Auth token for the CDN
 }
