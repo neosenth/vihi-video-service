@@ -67,12 +67,12 @@ type S3Config struct {
 
 // NATSConfig holds NATS-related configuration
 type NATSConfig struct {
-	Servers         []string
-	AuthToken       string
+	Servers           []string
+	AuthToken         string
 	ProcessingSubject string
 	StatusSubject     string
-	WriteTimeout    time.Duration
-	RequiredAcks    int
+	WriteTimeout      time.Duration
+	RequiredAcks      int
 }
 
 // ServiceConfig holds service-specific configuration
@@ -148,12 +148,12 @@ func Load() (*Config, error) {
 			MultipartSize:   getEnvInt64("S3_MULTIPART_SIZE", 100*1024*1024),
 		},
 		NATS: NATSConfig{
-			Servers:         getEnvSlice("NATS_SERVERS", []string{"nats://localhost:4222"}),
-			AuthToken:       getEnv("NATS_AUTH_TOKEN", ""),
+			Servers:           getEnvSlice("NATS_SERVERS", []string{"nats://localhost:4222"}),
+			AuthToken:         getEnv("NATS_AUTH_TOKEN", ""),
 			ProcessingSubject: getEnv("NATS_SUBJECT_PROCESSING", "vihi.video.lifecycle.events.v1"),
 			StatusSubject:     getEnv("NATS_SUBJECT_STATUS", "vihi.video.processing.events.v1"),
-			WriteTimeout:    getEnvDuration("NATS_PUBLISH_TIMEOUT", 10*time.Second),
-			RequiredAcks:    getEnvInt("NATS_REQUIRED_ACKS", -1),
+			WriteTimeout:      getEnvDuration("NATS_PUBLISH_TIMEOUT", 10*time.Second),
+			RequiredAcks:      getEnvInt("NATS_REQUIRED_ACKS", -1),
 		},
 		Service: ServiceConfig{
 			MaxVideoSize:               getEnvInt64("MAX_VIDEO_SIZE", 500*1024*1024),
@@ -162,7 +162,7 @@ func Load() (*Config, error) {
 			MaxPageSize:                getEnvInt("MAX_PAGE_SIZE", 100),
 			TrendingSoundsMin:          getEnvInt64("TRENDING_SOUNDS_MIN", 10),
 			ServiceName:                getEnv("SERVICE_NAME", "video-service"),
-			InternalEndpoints:          make(map[string]bool),
+			InternalEndpoints:          defaultInternalEndpoints(),
 			MediaAuthSecret:            getEnv("MEDIA_CDN_AUTH_SECRET", ""),
 			MediaCDNDomain:             getEnv("MEDIA_CDN_DOMAIN", ""),
 			SearchIndexRefreshInterval: getEnvDuration("SEARCH_INDEX_REFRESH_INTERVAL", 5*time.Minute),
@@ -187,6 +187,14 @@ func Load() (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+func defaultInternalEndpoints() map[string]bool {
+	return map[string]bool{
+		"/video.v1.InternalVideoService/UpdateVideoStatus":  true,
+		"/video.v1.InternalVideoService/AddVideoFile":       true,
+		"/video.v1.InternalVideoService/BatchAddVideoFiles": true,
+	}
 }
 
 // validate checks that required configuration values are set

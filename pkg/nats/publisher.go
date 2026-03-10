@@ -13,21 +13,21 @@ import (
 
 // PublisherConfig holds the NATS publisher configuration
 type PublisherConfig struct {
-	Servers         []string
-	AuthToken       string
+	Servers           []string
+	AuthToken         string
 	ProcessingSubject string
 	StatusSubject     string
-	WriteTimeout    time.Duration
-	RequiredAcks    int
-	MaxRetries      int
-	BatchSize       int
-	BatchTimeout    time.Duration
+	WriteTimeout      time.Duration
+	RequiredAcks      int
+	MaxRetries        int
+	BatchSize         int
+	BatchTimeout      time.Duration
 }
 
 // Publisher handles publishing video processing events to NATS
 type Publisher struct {
-	nc              *nats.Conn
-	js              nats.JetStreamContext
+	nc                *nats.Conn
+	js                nats.JetStreamContext
 	processingSubject string
 	statusSubject     string
 }
@@ -73,8 +73,8 @@ func NewPublisher(cfg PublisherConfig) (*Publisher, error) {
 	_ = batchTimeout
 
 	return &Publisher{
-		nc:              nc,
-		js:              js,
+		nc:                nc,
+		js:                js,
 		processingSubject: cfg.ProcessingSubject,
 		statusSubject:     cfg.StatusSubject,
 	}, nil
@@ -118,6 +118,25 @@ type VideoProcessingStatusEvent struct {
 	Timestamp    int64     `json:"timestamp"`
 }
 
+// VideoProcessingCompletedEvent is published when processing finishes successfully.
+type VideoProcessingCompletedEvent struct {
+	VideoID   uuid.UUID `json:"video_id"`
+	JobID     uuid.UUID `json:"job_id"`
+	UserID    uuid.UUID `json:"user_id"`
+	Timestamp time.Time `json:"timestamp"`
+}
+
+// VideoProcessingFailedEvent is published when processing fails.
+type VideoProcessingFailedEvent struct {
+	VideoID      uuid.UUID              `json:"video_id"`
+	JobID        uuid.UUID              `json:"job_id"`
+	UserID       uuid.UUID              `json:"user_id"`
+	Error        string                 `json:"error"`
+	ErrorDetails map[string]interface{} `json:"error_details,omitempty"`
+	RetryCount   int                    `json:"retry_count"`
+	Timestamp    time.Time              `json:"timestamp"`
+}
+
 // VideoDeletedEvent is published when a video is deleted
 type VideoDeletedEvent struct {
 	EventType string          `json:"event_type"`
@@ -141,6 +160,18 @@ func (p *Publisher) PublishVideoProcessingStatus(ctx context.Context, event Vide
 	event.Timestamp = time.Now().Unix()
 
 	return p.publishToStatus(ctx, event.VideoID.String(), event)
+}
+
+// PublishVideoProcessingCompleted publishes a vihi.video.processing.completed cloud event.
+func (p *Publisher) PublishVideoProcessingCompleted(ctx context.Context, event VideoProcessingCompletedEvent) error {
+	event.Timestamp = time.Now()
+	return p.publishToProcessing(ctx, event.VideoID.String(), event)
+}
+
+// PublishVideoProcessingFailed publishes a vihi.video.processing.failed cloud event.
+func (p *Publisher) PublishVideoProcessingFailed(ctx context.Context, event VideoProcessingFailedEvent) error {
+	event.Timestamp = time.Now()
+	return p.publishToProcessing(ctx, event.VideoID.String(), event)
 }
 
 // PublishVideoDeleted publishes a video deleted event
@@ -173,6 +204,10 @@ func (p *Publisher) publishToProcessing(ctx context.Context, key string, event i
 		eventType = e.EventType
 	} else if e, ok := event.(ThumbnailUploadedEvent); ok {
 		eventType = e.EventType
+	} else if _, ok := event.(VideoProcessingCompletedEvent); ok {
+		eventType = "vihi.video.processing.completed"
+	} else if _, ok := event.(VideoProcessingFailedEvent); ok {
+		eventType = "vihi.video.processing.failed"
 	} else {
 		eventType = "vihi.video.unknown"
 	}

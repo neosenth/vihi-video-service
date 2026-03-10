@@ -42,15 +42,15 @@ var DefaultQualities = []string{"1080p", "720p", "480p"}
 
 // Config holds service configuration
 type Config struct {
-	MaxVideoSize      int64         // Maximum video file size in bytes (500MB default)
-	MaxThumbnailSize  int64         // Maximum thumbnail file size in bytes (5MB default)
-	UploadExpiry      time.Duration // How long presigned URLs are valid
-	DefaultPageSize   int           // Default pagination page size
-	MaxPageSize       int           // Maximum pagination page size
-	TrendingSoundsMin int64         // Minimum use count to be considered trending
-	RedisKeyPrefix    string        // Prefix for Redis keys
-	MediaAuthSecret   string        // Secret for signing media tokens
-	MediaCDNDomain    string        // Domain for media CDN
+	MaxVideoSize              int64         // Maximum video file size in bytes (500MB default)
+	MaxThumbnailSize          int64         // Maximum thumbnail file size in bytes (5MB default)
+	UploadExpiry              time.Duration // How long presigned URLs are valid
+	DefaultPageSize           int           // Default pagination page size
+	MaxPageSize               int           // Maximum pagination page size
+	TrendingSoundsMin         int64         // Minimum use count to be considered trending
+	RedisKeyPrefix            string        // Prefix for Redis keys
+	MediaAuthSecret           string        // Secret for signing media tokens
+	MediaCDNDomain            string        // Domain for media CDN
 	RequireJobPostReservation bool
 }
 
@@ -118,18 +118,18 @@ func NewVideoService(
 
 // InitiateVideoUploadInput holds input for initiating an upload
 type InitiateVideoUploadInput struct {
-	UserID       uuid.UUID
-	Filename     string
-	FileSize     int64
-	ContentType  string
-	Caption      *string
-	Visibility   string
-	Location     *models.Location
-	Hashtags     []string
-	Mentions     []string
-	SoundID      *uuid.UUID
-	SoundStartMs *int32
-	IsJob        bool
+	UserID               uuid.UUID
+	Filename             string
+	FileSize             int64
+	ContentType          string
+	Caption              *string
+	Visibility           string
+	Location             *models.Location
+	Hashtags             []string
+	Mentions             []string
+	SoundID              *uuid.UUID
+	SoundStartMs         *int32
+	IsJob                bool
 	JobPostReservationID *string
 }
 
@@ -1851,7 +1851,7 @@ type UpdateVideoStatusInput struct {
 	ErrorMessage *string
 }
 
-// UpdateVideoStatus updates the processing status of a video (called by vihi-video-worker)
+// UpdateVideoStatus updates the processing status of a video (called by processing orchestrator)
 func (s *VideoService) UpdateVideoStatus(ctx context.Context, input UpdateVideoStatusInput) error {
 	// Get video
 	video, err := s.videoRepo.GetByID(ctx, input.VideoID)
@@ -1862,9 +1862,15 @@ func (s *VideoService) UpdateVideoStatus(ctx context.Context, input UpdateVideoS
 		return errutil.ErrVideoNotFound
 	}
 
-	// Update status
-	if err := s.videoRepo.UpdateStatus(ctx, input.VideoID, input.Status); err != nil {
-		return fmt.Errorf("failed to update video status: %w", err)
+	// Update status (ready transition also sets published_at for feed ordering)
+	if input.Status == models.VideoStatusReady {
+		if err := s.videoRepo.UpdateStatusAndPublish(ctx, input.VideoID); err != nil {
+			return fmt.Errorf("failed to publish video status: %w", err)
+		}
+	} else {
+		if err := s.videoRepo.UpdateStatus(ctx, input.VideoID, input.Status); err != nil {
+			return fmt.Errorf("failed to update video status: %w", err)
+		}
 	}
 
 	// If there's an error message, log it (could also store in a processing_errors table)
@@ -1880,6 +1886,36 @@ func (s *VideoService) UpdateVideoStatus(ctx context.Context, input UpdateVideoS
 		slog.Warn("Failed to invalidate video cache",
 			"video_id", input.VideoID,
 			"error", err)
+	}
+
+	// Emit processing terminal events used by downstream consumers.
+	switch input.Status {
+	case models.VideoStatusReady:
+		if err := s.natsPublisher.PublishVideoProcessingCompleted(ctx, natspkg.VideoProcessingCompletedEvent{
+			VideoID: input.VideoID,
+			UserID:  video.UserID,
+			JobID:   uuid.Nil,
+		}); err != nil {
+			slog.Warn("Failed to publish processing completed event",
+				"video_id", input.VideoID,
+				"error", err)
+		}
+	case models.VideoStatusFailed:
+		errorMsg := ""
+		if input.ErrorMessage != nil {
+			errorMsg = *input.ErrorMessage
+		}
+		if err := s.natsPublisher.PublishVideoProcessingFailed(ctx, natspkg.VideoProcessingFailedEvent{
+			VideoID:    input.VideoID,
+			UserID:     video.UserID,
+			JobID:      uuid.Nil,
+			Error:      errorMsg,
+			RetryCount: 0,
+		}); err != nil {
+			slog.Warn("Failed to publish processing failed event",
+				"video_id", input.VideoID,
+				"error", err)
+		}
 	}
 
 	return nil

@@ -12,27 +12,27 @@ docker ps | grep nats
 echo ""
 
 echo "2. JetStream Streams:"
-docker exec vihi-nats nats --server "$NATS_SERVER" --token "$NATS_AUTH_TOKEN" stream ls
+docker exec vihi-nats nats --server "$NATS_SERVER" --user "$NATS_AUTH_TOKEN" stream ls
 echo ""
 
 echo "3. VIDEO_EVENTS Stream Details:"
-docker exec vihi-nats nats --server "$NATS_SERVER" --token "$NATS_AUTH_TOKEN" stream info VIDEO_EVENTS
+docker exec vihi-nats nats --server "$NATS_SERVER" --user "$NATS_AUTH_TOKEN" stream info VIDEO_EVENTS
 echo ""
 
 echo "4. Sample lifecycle messages:"
-docker exec vihi-nats nats --server "$NATS_SERVER" --token "$NATS_AUTH_TOKEN" stream view VIDEO_EVENTS --subject "vihi.video.lifecycle.events.v1" --count 5
+docker exec vihi-nats nats --server "$NATS_SERVER" --user "$NATS_AUTH_TOKEN" stream view VIDEO_EVENTS --subject "vihi.video.lifecycle.events.v1" --count 5
 echo ""
 
 echo "5. Sample processing messages:"
-docker exec vihi-nats nats --server "$NATS_SERVER" --token "$NATS_AUTH_TOKEN" stream view VIDEO_EVENTS --subject "vihi.video.processing.events.v1" --count 5
+docker exec vihi-nats nats --server "$NATS_SERVER" --user "$NATS_AUTH_TOKEN" stream view VIDEO_EVENTS --subject "vihi.video.processing.events.v1" --count 5
 echo ""
 
 echo "6. Consumer details (vihi-video-worker durable):"
-docker exec vihi-nats nats --server "$NATS_SERVER" --token "$NATS_AUTH_TOKEN" consumer info VIDEO_EVENTS vihi-video-worker || echo "Consumer not found"
+docker exec vihi-nats nats --server "$NATS_SERVER" --user "$NATS_AUTH_TOKEN" consumer info VIDEO_EVENTS vihi-video-worker || echo "Consumer not found"
 echo ""
 
 echo "7. NATS server check:"
-docker exec vihi-nats nats --server "$NATS_SERVER" --token "$NATS_AUTH_TOKEN" server check
+docker exec vihi-nats nats --server "$NATS_SERVER" --user "$NATS_AUTH_TOKEN" server check jetstream
 echo ""
 
 echo "======================================="
