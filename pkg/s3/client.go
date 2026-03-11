@@ -114,14 +114,14 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 }
 
 // GenerateVideoUploadURL generates a presigned URL for uploading a video
-// Path format: videos/{userID}/{videoID}/source/original.{ext}
+// Path format: videos/{userID}/{videoID}/source.{ext}
 // Uploads go to the input bucket so the processing pipeline can pick them up.
 func (c *Client) GenerateVideoUploadURL(ctx context.Context, userID, videoID uuid.UUID, filename, contentType string, fileSize int64) (*PresignedUploadResult, error) {
 	ext := filepath.Ext(filename)
 	if ext == "" {
 		ext = ".mp4" // Default extension
 	}
-	s3Key := fmt.Sprintf("videos/%s/%s/source/original%s", userID.String(), videoID.String(), ext)
+	s3Key := fmt.Sprintf("videos/%s/%s/source%s", userID.String(), videoID.String(), ext)
 
 	var result *PresignedUploadResult
 	var err error

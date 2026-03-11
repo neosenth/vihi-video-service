@@ -595,7 +595,7 @@ func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoD
 	if idx := strings.LastIndex(input.Filename, "."); idx != -1 {
 		ext = input.Filename[idx:]
 	}
-	s3Key := fmt.Sprintf("videos/%s/%s/source/original%s", video.UserID.String(), video.ID.String(), ext)
+	s3Key := fmt.Sprintf("videos/%s/%s/source%s", video.UserID.String(), video.ID.String(), ext)
 	s3Bucket := s.s3Client.GetInputBucket()
 
 	reader := bytes.NewReader(input.VideoData)
