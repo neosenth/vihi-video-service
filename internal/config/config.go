@@ -59,7 +59,8 @@ type S3Config struct {
 	Region          string
 	AccessKeyID     string
 	SecretAccessKey string
-	MediaBucket     string // Single bucket for all media (videos, thumbnails, sounds)
+	MediaBucket     string // Bucket for processed media (HLS, thumbnails, sounds)
+	VideoInputBucket string // Bucket for source video uploads (triggers processing pipeline)
 	UsePathStyle    bool
 	UploadExpiry    time.Duration
 	MultipartSize   int64
@@ -143,6 +144,7 @@ func Load() (*Config, error) {
 			AccessKeyID:     getEnv("S3_ACCESS_KEY_ID", ""),
 			SecretAccessKey: getEnv("S3_SECRET_ACCESS_KEY", ""),
 			MediaBucket:     getEnv("S3_MEDIA_BUCKET", "vihi-media"),
+			VideoInputBucket: getEnv("S3_VIDEO_INPUT_BUCKET", getEnv("S3_MEDIA_BUCKET", "vihi-media")),
 			UsePathStyle:    getEnvBool("S3_USE_PATH_STYLE", false),
 			UploadExpiry:    getEnvDuration("S3_UPLOAD_EXPIRY", 15*time.Minute),
 			MultipartSize:   getEnvInt64("S3_MULTIPART_SIZE", 100*1024*1024),
@@ -208,6 +210,9 @@ func (c *Config) validate() error {
 	}
 	if c.S3.MediaBucket == "" {
 		return fmt.Errorf("S3_MEDIA_BUCKET is required")
+	}
+	if c.S3.VideoInputBucket == "" {
+		return fmt.Errorf("S3_VIDEO_INPUT_BUCKET is required")
 	}
 	if c.S3.Region == "" {
 		return fmt.Errorf("S3_REGION is required")

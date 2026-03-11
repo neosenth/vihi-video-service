@@ -22,7 +22,8 @@ type ClientConfig struct {
 	Region          string
 	AccessKeyID     string
 	SecretAccessKey string
-	MediaBucket     string // Single bucket for all media (videos, thumbnails, sounds)
+	MediaBucket     string // Bucket for processed media (HLS, thumbnails, sounds)
+	VideoInputBucket string // Bucket for source video uploads (triggers processing pipeline)
 	UsePathStyle    bool   // For MinIO compatibility
 	UploadExpiry    time.Duration
 	MultipartSize   int64 // Threshold for multipart uploads (100MB default)
@@ -33,6 +34,7 @@ type Client struct {
 	s3Client      *s3.Client
 	presignClient *s3.PresignClient
 	mediaBucket   string
+	inputBucket   string
 	uploadExpiry  time.Duration
 	multipartSize int64
 }
@@ -105,6 +107,7 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 		s3Client:      s3Client,
 		presignClient: presignClient,
 		mediaBucket:   cfg.MediaBucket,
+		inputBucket:   cfg.VideoInputBucket,
 		uploadExpiry:  uploadExpiry,
 		multipartSize: multipartSize,
 	}, nil
@@ -112,6 +115,7 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 
 // GenerateVideoUploadURL generates a presigned URL for uploading a video
 // Path format: videos/{userID}/{videoID}/source/original.{ext}
+// Uploads go to the input bucket so the processing pipeline can pick them up.
 func (c *Client) GenerateVideoUploadURL(ctx context.Context, userID, videoID uuid.UUID, filename, contentType string, fileSize int64) (*PresignedUploadResult, error) {
 	ext := filepath.Ext(filename)
 	if ext == "" {
@@ -124,9 +128,9 @@ func (c *Client) GenerateVideoUploadURL(ctx context.Context, userID, videoID uui
 
 	// Check if we need multipart upload
 	if fileSize > c.multipartSize {
-		result, err = c.generateMultipartUpload(ctx, c.mediaBucket, s3Key, contentType, fileSize)
+		result, err = c.generateMultipartUpload(ctx, c.inputBucket, s3Key, contentType, fileSize)
 	} else {
-		result, err = c.generateSingleUpload(ctx, c.mediaBucket, s3Key, contentType)
+		result, err = c.generateSingleUpload(ctx, c.inputBucket, s3Key, contentType)
 	}
 
 	if err != nil {
@@ -398,6 +402,11 @@ func (c *Client) GenerateDownloadURL(ctx context.Context, bucket, key string, ex
 // GetMediaBucket returns the media bucket name
 func (c *Client) GetMediaBucket() string {
 	return c.mediaBucket
+}
+
+// GetInputBucket returns the video input bucket name
+func (c *Client) GetInputBucket() string {
+	return c.inputBucket
 }
 
 // CopyObject copies an object within S3

@@ -100,6 +100,7 @@ func main() {
 		AccessKeyID:     cfg.S3.AccessKeyID,
 		SecretAccessKey: cfg.S3.SecretAccessKey,
 		MediaBucket:     cfg.S3.MediaBucket,
+		VideoInputBucket: cfg.S3.VideoInputBucket,
 		UsePathStyle:    cfg.S3.UsePathStyle,
 		UploadExpiry:    cfg.S3.UploadExpiry,
 		MultipartSize:   cfg.S3.MultipartSize,
