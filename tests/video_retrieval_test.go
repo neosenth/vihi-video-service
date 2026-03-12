@@ -208,21 +208,17 @@ func TestGetPlaybackURLs_Success(t *testing.T) {
 		var result map[string]interface{}
 		json.NewDecoder(resp.Body).Decode(&result)
 
-		// Validate qualities array
-		qualities := result["qualities"].([]interface{})
-		assert.Greater(t, len(qualities), 0, "Should have at least one quality option")
-
-		// Validate HLS URL
+		// Validate HLS URL (master playlist)
 		hlsURL := result["hlsUrl"]
 		if hlsURL != nil {
-			assert.Contains(t, hlsURL.(string), ".m3u8", "HLS URL should point to playlist")
+			assert.Contains(t, hlsURL.(string), ".m3u8", "HLS URL should point to master playlist")
 		}
 
 		// Validate thumbnail URL
 		thumbnailURL := result["thumbnailUrl"]
 		assert.NotEmpty(t, thumbnailURL, "Thumbnail URL should be present")
 
-		t.Logf("✅ GetPlaybackURLs Success - Found %d quality options", len(qualities))
+		t.Logf("✅ GetPlaybackURLs Success - HLS and thumbnail URLs present")
 	} else {
 		t.Logf("⚠️ GetPlaybackURLs - Video may not be processed yet (Status: %d)", resp.StatusCode)
 	}

@@ -87,6 +87,7 @@ type ServiceConfig struct {
 	InternalEndpoints          map[string]bool // Service-to-service only RPCs
 	MediaAuthSecret            string          // Secret for signing media tokens
 	MediaCDNDomain             string          // Domain for media CDN (e.g. media.vihi.neosenth.com)
+	MediaCookieDomain          string          // Cookie domain for cross-subdomain (e.g. .vihi.neosenth.com)
 	SearchIndexRefreshInterval time.Duration   // Interval for refreshing search index materialized view
 	SearchIndexRefreshEnabled  bool            // Enable/disable search index refresh
 	SearchIndexLockTTL         time.Duration   // TTL for distributed lock during refresh
@@ -104,6 +105,20 @@ type UserServiceConfig struct {
 type JobServiceConfig struct {
 	URL     string
 	Timeout time.Duration
+}
+
+// deriveMediaCookieDomain derives the cookie domain from MEDIA_CDN_DOMAIN for cross-subdomain auth.
+// e.g. media.dev.vihi.neosenth.com -> .dev.vihi.neosenth.com, media.vihi.neosenth.com -> .vihi.neosenth.com
+func deriveMediaCookieDomain(cdnDomain string) string {
+	cdnDomain = strings.TrimSpace(cdnDomain)
+	cdnDomain = strings.TrimPrefix(cdnDomain, "https://")
+	cdnDomain = strings.TrimPrefix(cdnDomain, "http://")
+	cdnDomain = strings.Split(cdnDomain, "/")[0] // strip path if any
+	parts := strings.Split(cdnDomain, ".")
+	if len(parts) >= 2 {
+		return "." + strings.Join(parts[1:], ".")
+	}
+	return ".vihi.neosenth.com" // fallback when CDN domain is empty or invalid
 }
 
 // Load loads configuration from environment variables
@@ -167,6 +182,7 @@ func Load() (*Config, error) {
 			InternalEndpoints:          defaultInternalEndpoints(),
 			MediaAuthSecret:            getEnv("MEDIA_CDN_AUTH_SECRET", ""),
 			MediaCDNDomain:             getEnv("MEDIA_CDN_DOMAIN", ""),
+			MediaCookieDomain:          deriveMediaCookieDomain(getEnv("MEDIA_CDN_DOMAIN", "")),
 			SearchIndexRefreshInterval: getEnvDuration("SEARCH_INDEX_REFRESH_INTERVAL", 5*time.Minute),
 			SearchIndexRefreshEnabled:  getEnvBool("SEARCH_INDEX_REFRESH_ENABLED", true),
 			SearchIndexLockTTL:         getEnvDuration("SEARCH_INDEX_LOCK_TTL", 10*time.Minute),

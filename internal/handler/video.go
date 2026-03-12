@@ -21,6 +21,7 @@ import (
 type VideoServiceHandler struct {
 	videoService *service.VideoService
 	cdnDomain    string
+	cookieDomain string
 }
 
 // NewVideoServiceHandler creates a new video service handler
@@ -28,6 +29,7 @@ func NewVideoServiceHandler(videoService *service.VideoService) *VideoServiceHan
 	return &VideoServiceHandler{
 		videoService: videoService,
 		cdnDomain:    videoService.GetMediaCDNDomain(),
+		cookieDomain: videoService.GetMediaCookieDomain(),
 	}
 }
 
@@ -655,32 +657,17 @@ func (h *VideoServiceHandler) GetPlaybackURLs(
 		return nil, errutil.ToConnectError(err)
 	}
 
-	qualities := make([]*videov1.VideoQuality, len(urls.Qualities))
-	for i, q := range urls.Qualities {
-		qualities[i] = &videov1.VideoQuality{
-			Quality:  q.Quality,
-			Url:      q.URL,
-			Width:    q.Width,
-			Height:   q.Height,
-			Bitrate:  q.Bitrate,
-			FileSize: q.FileSize,
-		}
-	}
-
 	resp := &videov1.GetPlaybackURLsResponse{
 		VideoId:      urls.VideoID.String(),
-		Qualities:    qualities,
 		HlsUrl:       urls.HlsUrl,
 		ThumbnailUrl: urls.ThumbnailUrl,
 	}
 
-	// Set cookie for HLS playback if token is present
+	// Set cookie for HLS playback if token is present (auth via Cookie; no token in URL)
 	if urls.Token != "" {
 		res := connect.NewResponse(resp)
-		// Set a secure cookie for the media domain
-		// Note: For this cookie to be useful to the player, the API response must be CORS allowed
-		// and the client must handle credentials.
-		cookie := fmt.Sprintf("vihi_media_token=%s; Path=/; Max-Age=21600; Secure; SameSite=None", urls.Token)
+		// Domain for cross-subdomain (e.g. media.dev.vihi.neosenth.com)
+		cookie := fmt.Sprintf("vihi_media_token=%s; Path=/; Max-Age=21600; Secure; SameSite=None; Domain=%s", urls.Token, h.cookieDomain)
 		res.Header().Set("Set-Cookie", cookie)
 		return res, nil
 	}
@@ -777,33 +764,6 @@ func videoToProto(v *models.Video, cdnDomain string) *videov1.Video {
 			AvatarUrl: v.Creator.AvatarURL,
 		}
 	}
-
-	// Set quality options
-	qualities := make([]*videov1.VideoQuality, 0)
-	for _, f := range v.Files {
-		if f.FileType == models.FileTypeProgressive || f.FileType == models.FileTypeSource {
-			q := &videov1.VideoQuality{
-				Url: generateURL(f.S3Key),
-			}
-			if f.Quality != nil {
-				q.Quality = *f.Quality
-			}
-			if f.Width != nil {
-				q.Width = *f.Width
-			}
-			if f.Height != nil {
-				q.Height = *f.Height
-			}
-			if f.Bitrate != nil {
-				q.Bitrate = *f.Bitrate
-			}
-			if f.FileSize != nil {
-				q.FileSize = *f.FileSize
-			}
-			qualities = append(qualities, q)
-		}
-	}
-	proto.Qualities = qualities
 
 	return proto
 }

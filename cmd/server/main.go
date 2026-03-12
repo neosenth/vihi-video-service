@@ -162,6 +162,7 @@ func main() {
 			RedisKeyPrefix:    cfg.Redis.KeyPrefix,
 			MediaAuthSecret:   cfg.Service.MediaAuthSecret,
 			MediaCDNDomain:    cfg.Service.MediaCDNDomain,
+			MediaCookieDomain: cfg.Service.MediaCookieDomain,
 			RequireJobPostReservation: cfg.Service.RequireJobPostReservation,
 		},
 		s3Client,

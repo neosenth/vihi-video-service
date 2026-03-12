@@ -62,25 +62,9 @@ type GetPlaybackURLsRequest struct {
 }
 
 type GetPlaybackURLsResponse struct {
-	VideoID  string       `json:"videoId"`
-	Playback PlaybackURLs `json:"playback"`
-}
-
-type PlaybackURLs struct {
-	Original     string       `json:"original"`
-	Adaptive     AdaptiveURLs `json:"adaptive"`
-	Progressive  []QualityURL `json:"progressive"`
-	ThumbnailURL string       `json:"thumbnailUrl"`
-}
-
-type AdaptiveURLs struct {
-	HLS  string `json:"hls"`
-	DASH string `json:"dash"`
-}
-
-type QualityURL struct {
-	Quality string `json:"quality"`
-	URL     string `json:"url"`
+	VideoID      string `json:"videoId"`
+	HlsUrl       string `json:"hlsUrl"`
+	ThumbnailUrl string `json:"thumbnailUrl"`
 }
 
 // IncrementViewCount Request/Response types
@@ -559,48 +543,21 @@ func TestE2E_GetPlaybackURLs_CompleteFlow(t *testing.T) {
 
 	// Assertions
 	assert.Equal(t, videoID, resp.VideoID, "Video ID should match")
-	assert.NotNil(t, resp.Playback, "Playback URLs should not be nil")
 
-	// Check original URL
-	if resp.Playback.Original != "" {
-		fmt.Printf("      Original URL: %s\n", resp.Playback.Original)
-		assert.NotEmpty(t, resp.Playback.Original, "Original URL should not be empty")
-	}
-
-	// Check adaptive streaming URLs (HLS/DASH)
-	fmt.Printf("\n      Adaptive Streaming:\n")
-	if resp.Playback.Adaptive.HLS != "" {
-		fmt.Printf("        HLS: %s\n", resp.Playback.Adaptive.HLS)
-		assert.NotEmpty(t, resp.Playback.Adaptive.HLS, "HLS URL should be valid")
-	}
-	if resp.Playback.Adaptive.DASH != "" {
-		fmt.Printf("        DASH: %s\n", resp.Playback.Adaptive.DASH)
-		assert.NotEmpty(t, resp.Playback.Adaptive.DASH, "DASH URL should be valid")
-	}
-
-	// Check progressive download URLs (different qualities)
-	if len(resp.Playback.Progressive) > 0 {
-		fmt.Printf("\n      Progressive Downloads (%d qualities):\n", len(resp.Playback.Progressive))
-		for i, quality := range resp.Playback.Progressive {
-			fmt.Printf("        %d. %s: %s\n", i+1, quality.Quality, quality.URL)
-			assert.NotEmpty(t, quality.Quality, "Quality label should not be empty")
-			assert.NotEmpty(t, quality.URL, "Progressive URL should not be empty")
-		}
+	// Check HLS URL (master playlist)
+	if resp.HlsUrl != "" {
+		fmt.Printf("      HLS URL: %s\n", resp.HlsUrl)
+		assert.Contains(t, resp.HlsUrl, ".m3u8", "HLS URL should point to master playlist")
 	}
 
 	// Check thumbnail URL
-	if resp.Playback.ThumbnailURL != "" {
-		fmt.Printf("      Thumbnail: %s\n", resp.Playback.ThumbnailURL)
-		assert.NotEmpty(t, resp.Playback.ThumbnailURL, "Thumbnail URL should not be empty")
+	if resp.ThumbnailUrl != "" {
+		fmt.Printf("      Thumbnail: %s\n", resp.ThumbnailUrl)
+		assert.NotEmpty(t, resp.ThumbnailUrl, "Thumbnail URL should not be empty")
 	}
 
-	// STEP 4: Verify at least one playback URL is available
-	hasPlaybackURL := resp.Playback.Original != "" ||
-		resp.Playback.Adaptive.HLS != "" ||
-		resp.Playback.Adaptive.DASH != "" ||
-		len(resp.Playback.Progressive) > 0
-
-	assert.True(t, hasPlaybackURL, "At least one playback URL should be available")
+	// Verify at least HLS URL is available
+	assert.NotEmpty(t, resp.HlsUrl, "HLS URL should be available")
 
 	fmt.Println("\n========================================")
 	fmt.Println("✅ E2E GetPlaybackURLs Test Completed!")

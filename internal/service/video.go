@@ -51,6 +51,7 @@ type Config struct {
 	RedisKeyPrefix            string        // Prefix for Redis keys
 	MediaAuthSecret           string        // Secret for signing media tokens
 	MediaCDNDomain            string        // Domain for media CDN
+	MediaCookieDomain         string        // Cookie domain for cross-subdomain (e.g. .vihi.neosenth.com)
 	RequireJobPostReservation bool
 }
 
@@ -1424,40 +1425,26 @@ func (s *VideoService) GetPlaybackURLs(ctx context.Context, videoID uuid.UUID, u
 	}
 	output := &PlaybackURLsOutput{
 		VideoID:   videoID,
-		Qualities: make([]VideoQualityOutput, 0),
 		Token:     token,
 		Caption:   caption,
 	}
 
+	// URLs without token (auth via Set-Cookie; media_kit uses httpHeaders for Cookie)
+	urlToken := ""
+
 	for _, f := range files {
-		// Use CDN URL with token
-		url := s.GetCDNURL(f.S3Key, token)
+		urlStr := s.GetCDNURL(f.S3Key, urlToken)
 
 		switch f.FileType {
 		case models.FileTypeThumbnail:
-			output.ThumbnailUrl = url
+			output.ThumbnailUrl = urlStr
 		case models.FileTypeHLS:
-			output.HlsUrl = url
-		case models.FileTypeProgressive, models.FileTypeSource:
-			quality := VideoQualityOutput{
-				URL: url,
+			// Prefer master playlist; fallback to first HLS for videos processed before orchestrator change
+			lower := strings.ToLower(f.S3Key)
+			isMaster := strings.HasSuffix(lower, "master.m3u8") || strings.HasSuffix(lower, "main.m3u8")
+			if isMaster || output.HlsUrl == "" {
+				output.HlsUrl = urlStr
 			}
-			if f.Quality != nil {
-				quality.Quality = *f.Quality
-			}
-			if f.Width != nil {
-				quality.Width = *f.Width
-			}
-			if f.Height != nil {
-				quality.Height = *f.Height
-			}
-			if f.Bitrate != nil {
-				quality.Bitrate = *f.Bitrate
-			}
-			if f.FileSize != nil {
-				quality.FileSize = *f.FileSize
-			}
-			output.Qualities = append(output.Qualities, quality)
 		}
 	}
 
@@ -1483,7 +1470,8 @@ func (s *VideoService) BatchGetPlaybackURLs(ctx context.Context, videoIDs []uuid
 	if len(videoIDs) > maxBatch {
 		videoIDs = videoIDs[:maxBatch]
 	}
-	token, _ := s.GenerateMediaToken()
+	// URLs without token (auth via Set-Cookie)
+	urlToken := ""
 	out := make([]VideoPlaybackInfoOutput, 0, len(videoIDs))
 	for _, videoID := range videoIDs {
 		video, err := s.videoRepo.GetByID(ctx, videoID)
@@ -1502,12 +1490,16 @@ func (s *VideoService) BatchGetPlaybackURLs(ctx context.Context, videoIDs []uuid
 			info.Caption = *video.Caption
 		}
 		for _, f := range files {
-			url := s.GetCDNURL(f.S3Key, token)
+			urlStr := s.GetCDNURL(f.S3Key, urlToken)
 			switch f.FileType {
 			case models.FileTypeThumbnail:
-				info.ThumbnailUrl = url
+				info.ThumbnailUrl = urlStr
 			case models.FileTypeHLS:
-				info.HlsUrl = url
+				lower := strings.ToLower(f.S3Key)
+				isMaster := strings.HasSuffix(lower, "master.m3u8") || strings.HasSuffix(lower, "main.m3u8")
+				if isMaster || info.HlsUrl == "" {
+					info.HlsUrl = urlStr
+				}
 			}
 		}
 		out = append(out, info)
@@ -1518,21 +1510,10 @@ func (s *VideoService) BatchGetPlaybackURLs(ctx context.Context, videoIDs []uuid
 // PlaybackURLsOutput holds playback URL information
 type PlaybackURLsOutput struct {
 	VideoID      uuid.UUID
-	Qualities    []VideoQualityOutput
 	HlsUrl       string
 	ThumbnailUrl string
 	Caption      string // Video description/caption
-	Token        string // Auth token for the CDN
-}
-
-// VideoQualityOutput holds quality information
-type VideoQualityOutput struct {
-	Quality  string
-	URL      string
-	Width    int32
-	Height   int32
-	Bitrate  int64
-	FileSize int64
+	Token        string // Auth token for the CDN (Set-Cookie)
 }
 
 // IncrementViewCount increments the view count for a video with deduplication
@@ -2017,6 +1998,11 @@ func (s *VideoService) BatchAddVideoFiles(ctx context.Context, input BatchAddVid
 // GetMediaCDNDomain returns the configured media CDN domain
 func (s *VideoService) GetMediaCDNDomain() string {
 	return s.config.MediaCDNDomain
+}
+
+// GetMediaCookieDomain returns the cookie domain for cross-subdomain auth (e.g. .vihi.neosenth.com)
+func (s *VideoService) GetMediaCookieDomain() string {
+	return s.config.MediaCookieDomain
 }
 
 // Ensure io.Reader is used (for compile-time check)
