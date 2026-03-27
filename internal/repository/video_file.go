@@ -23,10 +23,22 @@ func NewVideoFileRepository(db *sqlx.DB) *VideoFileRepository {
 	return &VideoFileRepository{db: db}
 }
 
+func (r *VideoFileRepository) DB() *sqlx.DB {
+	return r.db
+}
+
 const videoFileSelectColumns = "id, video_id, file_type, quality, s3_bucket, s3_key, original_filename, file_size, mime_type, width, height, bitrate, processing_status, created_at, updated_at"
 
 // Create inserts a new video file into the database
 func (r *VideoFileRepository) Create(ctx context.Context, file *models.VideoFile) error {
+	return r.CreateOrUpdate(ctx, file)
+}
+
+func (r *VideoFileRepository) CreateOrUpdate(ctx context.Context, file *models.VideoFile) error {
+	return r.CreateOrUpdateTx(ctx, r.db, file)
+}
+
+func (r *VideoFileRepository) CreateOrUpdateTx(ctx context.Context, exec sqlx.ExtContext, file *models.VideoFile) error {
 	query := `
 		INSERT INTO video_files (
 			id, video_id, file_type, quality, s3_bucket, s3_key,
@@ -35,6 +47,15 @@ func (r *VideoFileRepository) Create(ctx context.Context, file *models.VideoFile
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
 		)
+		ON CONFLICT (video_id, file_type, s3_key) DO UPDATE SET
+			quality = EXCLUDED.quality,
+			file_size = EXCLUDED.file_size,
+			mime_type = EXCLUDED.mime_type,
+			width = EXCLUDED.width,
+			height = EXCLUDED.height,
+			bitrate = EXCLUDED.bitrate,
+			processing_status = EXCLUDED.processing_status,
+			updated_at = EXCLUDED.updated_at
 	`
 
 	now := time.Now()
@@ -44,7 +65,7 @@ func (r *VideoFileRepository) Create(ctx context.Context, file *models.VideoFile
 	file.CreatedAt = now
 	file.UpdatedAt = now
 
-	_, err := r.db.ExecContext(ctx, query,
+	_, err := exec.ExecContext(ctx, query,
 		file.ID, file.VideoID, file.FileType, file.Quality, file.S3Bucket, file.S3Key,
 		file.FileSize, file.MimeType, file.Width, file.Height, file.Bitrate, file.ProcessingStatus,
 		file.CreatedAt, file.UpdatedAt,

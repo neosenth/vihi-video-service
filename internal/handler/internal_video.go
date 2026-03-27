@@ -113,7 +113,9 @@ func (h *InternalVideoServiceHandler) AddVideoFile(
 	}), nil
 }
 
-// BatchAddVideoFiles registers multiple processed video files (called by vihi-video-worker)
+// BatchAddVideoFiles finalizes processed outputs for a video in one atomic step.
+// It upserts the processed files and marks the media asset ready only if the required
+// playback manifest is present.
 func (h *InternalVideoServiceHandler) BatchAddVideoFiles(
 	ctx context.Context,
 	req *connect.Request[videov1.BatchAddVideoFilesRequest],

@@ -23,6 +23,10 @@ func NewVideoRepository(db *sqlx.DB) *VideoRepository {
 	return &VideoRepository{db: db}
 }
 
+func (r *VideoRepository) DB() *sqlx.DB {
+	return r.db
+}
+
 const videoSelectColumns = "id, content_id, user_id, status, duration_ms, sound_id, sound_start_ms, view_count, like_count, comment_count, share_count, save_count, metadata, content_hash, published_at, created_at, updated_at, deleted_at"
 
 // Create inserts a new media asset row.
@@ -91,11 +95,24 @@ func (r *VideoRepository) UpdateStatus(ctx context.Context, id uuid.UUID, status
 	return err
 }
 
+func (r *VideoRepository) UpdateStatusTx(ctx context.Context, exec sqlx.ExtContext, id uuid.UUID, status string) error {
+	query := `UPDATE videos SET status = $2, updated_at = $3 WHERE id = $1`
+	_, err := exec.ExecContext(ctx, query, id, status, time.Now())
+	return err
+}
+
 // UpdateStatusAndPublish marks the media asset ready and records its publish time.
 func (r *VideoRepository) UpdateStatusAndPublish(ctx context.Context, id uuid.UUID) error {
 	now := time.Now()
 	query := `UPDATE videos SET status = $2, published_at = $3, updated_at = $3 WHERE id = $1`
 	_, err := r.db.ExecContext(ctx, query, id, models.VideoStatusReady, now)
+	return err
+}
+
+func (r *VideoRepository) UpdateStatusAndPublishTx(ctx context.Context, exec sqlx.ExtContext, id uuid.UUID) error {
+	now := time.Now()
+	query := `UPDATE videos SET status = $2, published_at = $3, updated_at = $3 WHERE id = $1`
+	_, err := exec.ExecContext(ctx, query, id, models.VideoStatusReady, now)
 	return err
 }
 

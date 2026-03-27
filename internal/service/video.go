@@ -1367,9 +1367,20 @@ func (s *VideoService) UpdateVideoStatus(ctx context.Context, input UpdateVideoS
 	if video == nil {
 		return errutil.ErrVideoNotFound
 	}
+	if video.Status == input.Status {
+		if input.Status == models.VideoStatusReady {
+			if err := s.ensureReadyOutputsRegistered(ctx, input.VideoID); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 
 	// Update status (ready transition also sets published_at for feed ordering)
 	if input.Status == models.VideoStatusReady {
+		if err := s.ensureReadyOutputsRegistered(ctx, input.VideoID); err != nil {
+			return err
+		}
 		if err := s.videoRepo.UpdateStatusAndPublish(ctx, input.VideoID); err != nil {
 			return fmt.Errorf("failed to publish video status: %w", err)
 		}
@@ -1380,58 +1391,7 @@ func (s *VideoService) UpdateVideoStatus(ctx context.Context, input UpdateVideoS
 	}
 
 	// If there's an error message, log it (could also store in a processing_errors table)
-	if input.ErrorMessage != nil {
-		slog.Error("Video processing failed",
-			"video_id", input.VideoID,
-			"error", *input.ErrorMessage)
-	}
-
-	// Invalidate cache
-	cacheKey := fmt.Sprintf("%s:video:%s", s.config.RedisKeyPrefix, input.VideoID.String())
-	if err := s.redis.Del(ctx, cacheKey).Err(); err != nil {
-		slog.Warn("Failed to invalidate video cache",
-			"video_id", input.VideoID,
-			"error", err)
-	}
-
-	// Emit processing terminal events used by downstream consumers.
-	switch input.Status {
-	case models.VideoStatusReady:
-		if err := s.natsPublisher.PublishVideoProcessingCompleted(ctx, natspkg.VideoProcessingCompletedEvent{
-			VideoID: input.VideoID,
-			UserID:  video.UserID,
-			JobID:   uuid.Nil,
-		}); err != nil {
-			slog.Warn("Failed to publish processing completed event",
-				"video_id", input.VideoID,
-				"error", err)
-		}
-	case models.VideoStatusFailed:
-		errorMsg := ""
-		if input.ErrorMessage != nil {
-			errorMsg = *input.ErrorMessage
-		}
-		if err := s.natsPublisher.PublishVideoProcessingFailed(ctx, natspkg.VideoProcessingFailedEvent{
-			VideoID:    input.VideoID,
-			UserID:     video.UserID,
-			JobID:      uuid.Nil,
-			Error:      errorMsg,
-			RetryCount: 0,
-		}); err != nil {
-			slog.Warn("Failed to publish processing failed event",
-				"video_id", input.VideoID,
-				"error", err)
-		}
-	}
-
-	video.Status = input.Status
-	if err := s.syncContentProjection(ctx, video); err != nil {
-		slog.Warn("Failed to sync content after status update",
-			"video_id", input.VideoID,
-			"status", input.Status,
-			"error", err)
-	}
-
+	s.afterVideoStatusPersisted(ctx, video, input.Status, input.ErrorMessage, true)
 	return nil
 }
 
@@ -1532,7 +1492,7 @@ func (s *VideoService) AddVideoFile(ctx context.Context, input AddVideoFileInput
 	}
 
 	// Save to database
-	if err := s.videoFileRepo.Create(ctx, videoFile); err != nil {
+	if err := s.videoFileRepo.CreateOrUpdate(ctx, videoFile); err != nil {
 		return uuid.Nil, fmt.Errorf("failed to create video file: %w", err)
 	}
 
@@ -1561,20 +1521,42 @@ func (s *VideoService) BatchAddVideoFiles(ctx context.Context, input BatchAddVid
 	if video == nil {
 		return 0, errutil.ErrVideoNotFound
 	}
+	if len(input.Files) == 0 {
+		return 0, errutil.NewInvalidArgumentError("files are required")
+	}
+	if !addVideoInputsContainMasterManifest(input.Files) {
+		return 0, errutil.NewFailedPreconditionError("ready outputs missing required hls manifest")
+	}
 
-	// Add all files
+	tx, err := s.videoRepo.DB().BeginTxx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin batch add files transaction: %w", err)
+	}
+	defer tx.Rollback()
+
 	filesAdded := 0
 	for _, fileInput := range input.Files {
 		fileInput.VideoID = input.VideoID
-		_, err := s.AddVideoFile(ctx, fileInput)
-		if err != nil {
-			slog.Warn("Failed to add video file in batch",
-				"video_id", input.VideoID,
-				"file_type", fileInput.FileType,
-				"error", err)
-			continue
+		videoFile := buildVideoFileFromInput(fileInput)
+		if err := s.videoFileRepo.CreateOrUpdateTx(ctx, tx, videoFile); err != nil {
+			return filesAdded, fmt.Errorf("upsert video file %s/%s: %w", fileInput.FileType, fileInput.S3Key, err)
 		}
 		filesAdded++
+	}
+	transitionedToReady := video.Status != models.VideoStatusReady
+	if transitionedToReady {
+		if err := s.videoRepo.UpdateStatusAndPublishTx(ctx, tx, input.VideoID); err != nil {
+			return filesAdded, fmt.Errorf("mark video ready: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return filesAdded, fmt.Errorf("commit batch add files transaction: %w", err)
+	}
+
+	if transitionedToReady {
+		s.afterVideoStatusPersisted(ctx, video, models.VideoStatusReady, nil, true)
+	} else {
+		s.afterVideoStatusPersisted(ctx, video, models.VideoStatusReady, nil, false)
 	}
 
 	slog.Info("Batch video files registered",
@@ -1583,6 +1565,132 @@ func (s *VideoService) BatchAddVideoFiles(ctx context.Context, input BatchAddVid
 		"files_total", len(input.Files))
 
 	return filesAdded, nil
+}
+
+func buildVideoFileFromInput(input AddVideoFileInput) *models.VideoFile {
+	videoFile := &models.VideoFile{
+		ID:               uuid.New(),
+		VideoID:          input.VideoID,
+		FileType:         input.FileType,
+		Quality:          input.Quality,
+		S3Bucket:         input.S3Bucket,
+		S3Key:            input.S3Key,
+		ProcessingStatus: models.ProcessingStatusCompleted,
+	}
+	if input.FileSize > 0 {
+		videoFile.FileSize = &input.FileSize
+	}
+	if input.Width != nil {
+		videoFile.Width = input.Width
+	}
+	if input.Height != nil {
+		videoFile.Height = input.Height
+	}
+	if input.Bitrate != nil {
+		videoFile.Bitrate = input.Bitrate
+	}
+	return videoFile
+}
+
+func addVideoInputsContainMasterManifest(files []AddVideoFileInput) bool {
+	for _, file := range files {
+		if file.FileType != models.FileTypeHLS {
+			continue
+		}
+		lowerKey := strings.ToLower(strings.TrimSpace(file.S3Key))
+		if strings.HasSuffix(lowerKey, "/master.m3u8") || strings.HasSuffix(lowerKey, "/main.m3u8") {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *VideoService) ensureReadyOutputsRegistered(ctx context.Context, videoID uuid.UUID) error {
+	files, err := s.videoFileRepo.GetReadyFiles(ctx, videoID)
+	if err != nil {
+		return fmt.Errorf("load ready files: %w", err)
+	}
+	if !readyFilesContainMasterManifest(files) {
+		return errutil.NewFailedPreconditionError("ready outputs missing required hls manifest")
+	}
+	return nil
+}
+
+func readyFilesContainMasterManifest(files []*models.VideoFile) bool {
+	for _, file := range files {
+		if file == nil || file.FileType != models.FileTypeHLS || file.ProcessingStatus != models.ProcessingStatusCompleted {
+			continue
+		}
+		lowerKey := strings.ToLower(strings.TrimSpace(file.S3Key))
+		if strings.HasSuffix(lowerKey, "/master.m3u8") || strings.HasSuffix(lowerKey, "/main.m3u8") {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *VideoService) afterVideoStatusPersisted(
+	ctx context.Context,
+	video *models.Video,
+	newStatus string,
+	errorMessage *string,
+	statusChanged bool,
+) {
+	if video == nil {
+		return
+	}
+
+	if errorMessage != nil {
+		slog.Error("Video processing failed",
+			"video_id", video.ID,
+			"error", *errorMessage)
+	}
+
+	cacheKey := fmt.Sprintf("%s:video:%s", s.config.RedisKeyPrefix, video.ID.String())
+	if err := s.redis.Del(ctx, cacheKey).Err(); err != nil {
+		slog.Warn("Failed to invalidate video cache",
+			"video_id", video.ID,
+			"error", err)
+	}
+
+	if statusChanged {
+		switch newStatus {
+		case models.VideoStatusReady:
+			if err := s.natsPublisher.PublishVideoProcessingCompleted(ctx, natspkg.VideoProcessingCompletedEvent{
+				VideoID: video.ID,
+				UserID:  video.UserID,
+				JobID:   uuid.Nil,
+			}); err != nil {
+				slog.Warn("Failed to publish processing completed event",
+					"video_id", video.ID,
+					"error", err)
+			}
+		case models.VideoStatusFailed:
+			errorMsg := ""
+			if errorMessage != nil {
+				errorMsg = *errorMessage
+			}
+			if err := s.natsPublisher.PublishVideoProcessingFailed(ctx, natspkg.VideoProcessingFailedEvent{
+				VideoID:    video.ID,
+				UserID:     video.UserID,
+				JobID:      uuid.Nil,
+				Error:      errorMsg,
+				RetryCount: 0,
+			}); err != nil {
+				slog.Warn("Failed to publish processing failed event",
+					"video_id", video.ID,
+					"error", err)
+			}
+		}
+	}
+
+	video.Status = newStatus
+	if err := s.syncContentProjection(ctx, video); err != nil {
+		slog.Warn("Failed to sync content after status update",
+			"video_id", video.ID,
+			"status", newStatus,
+			"error", err)
+	}
 }
 
 // GetMediaCDNDomain returns the configured media CDN domain
