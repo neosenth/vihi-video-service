@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	contentv1 "git.xsenth.com/neosenth/vihi-gen-go/content/v1"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 
@@ -42,17 +43,16 @@ var DefaultQualities = []string{"1080p", "720p", "480p"}
 
 // Config holds service configuration
 type Config struct {
-	MaxVideoSize              int64         // Maximum video file size in bytes (500MB default)
-	MaxThumbnailSize          int64         // Maximum thumbnail file size in bytes (5MB default)
-	UploadExpiry              time.Duration // How long presigned URLs are valid
-	DefaultPageSize           int           // Default pagination page size
-	MaxPageSize               int           // Maximum pagination page size
-	TrendingSoundsMin         int64         // Minimum use count to be considered trending
-	RedisKeyPrefix            string        // Prefix for Redis keys
-	MediaAuthSecret           string        // Secret for signing media tokens
-	MediaCDNDomain            string        // Domain for media CDN
-	MediaCookieDomain         string        // Cookie domain for cross-subdomain (e.g. .vihi.neosenth.com)
-	RequireJobPostReservation bool
+	MaxVideoSize      int64         // Maximum video file size in bytes (500MB default)
+	MaxThumbnailSize  int64         // Maximum thumbnail file size in bytes (5MB default)
+	UploadExpiry      time.Duration // How long presigned URLs are valid
+	DefaultPageSize   int           // Default pagination page size
+	MaxPageSize       int           // Maximum pagination page size
+	TrendingSoundsMin int64         // Minimum use count to be considered trending
+	RedisKeyPrefix    string        // Prefix for Redis keys
+	MediaAuthSecret   string        // Secret for signing media tokens
+	MediaCDNDomain    string        // Domain for media CDN
+	MediaCookieDomain string        // Cookie domain for cross-subdomain (e.g. .vihi.neosenth.com)
 }
 
 // DefaultConfig returns default configuration
@@ -73,15 +73,11 @@ type VideoService struct {
 	s3Client          *s3.Client
 	natsPublisher     *natspkg.Publisher
 	redis             *redis.Client
-	userClient        *client.UserClient
-	jobClient         *client.JobClient
+	contentClient     *client.ContentClient
 	videoRepo         *repository.VideoRepository
 	videoFileRepo     *repository.VideoFileRepository
 	uploadSessionRepo *repository.UploadSessionRepository
 	soundRepo         *repository.SoundRepository
-	hashtagRepo       *repository.HashtagRepository
-	videoHashtagRepo  *repository.VideoHashtagRepository
-	videoMentionRepo  *repository.VideoMentionRepository
 }
 
 // NewVideoService creates a new video service
@@ -90,53 +86,40 @@ func NewVideoService(
 	s3Client *s3.Client,
 	natsPublisher *natspkg.Publisher,
 	redis *redis.Client,
-	userClient *client.UserClient,
-	jobClient *client.JobClient,
+	contentClient *client.ContentClient,
 	videoRepo *repository.VideoRepository,
 	videoFileRepo *repository.VideoFileRepository,
 	uploadSessionRepo *repository.UploadSessionRepository,
 	soundRepo *repository.SoundRepository,
-	hashtagRepo *repository.HashtagRepository,
-	videoHashtagRepo *repository.VideoHashtagRepository,
-	videoMentionRepo *repository.VideoMentionRepository,
 ) *VideoService {
 	return &VideoService{
 		config:            config,
 		s3Client:          s3Client,
 		natsPublisher:     natsPublisher,
 		redis:             redis,
-		userClient:        userClient,
-		jobClient:         jobClient,
+		contentClient:     contentClient,
 		videoRepo:         videoRepo,
 		videoFileRepo:     videoFileRepo,
 		uploadSessionRepo: uploadSessionRepo,
 		soundRepo:         soundRepo,
-		hashtagRepo:       hashtagRepo,
-		videoHashtagRepo:  videoHashtagRepo,
-		videoMentionRepo:  videoMentionRepo,
 	}
 }
 
 // InitiateVideoUploadInput holds input for initiating an upload
 type InitiateVideoUploadInput struct {
-	UserID               uuid.UUID
-	Filename             string
-	FileSize             int64
-	ContentType          string
-	Caption              *string
-	Visibility           string
-	Location             *models.Location
-	Hashtags             []string
-	Mentions             []string
-	SoundID              *uuid.UUID
-	SoundStartMs         *int32
-	IsJob                bool
-	JobPostReservationID *string
+	UserID       uuid.UUID
+	Filename     string
+	FileSize     int64
+	ContentType  string
+	ContentID    uuid.UUID
+	SoundID      *uuid.UUID
+	SoundStartMs *int32
 }
 
 // InitiateVideoUploadOutput holds output from initiating an upload
 type InitiateVideoUploadOutput struct {
 	VideoID     uuid.UUID
+	ContentID   uuid.UUID
 	UploadURL   string
 	UploadID    string
 	Headers     map[string]string
@@ -160,101 +143,34 @@ func (s *VideoService) InitiateVideoUpload(ctx context.Context, input InitiateVi
 		input.Filename,
 		input.FileSize,
 		input.ContentType,
-		input.Caption,
-		input.Hashtags,
 		s.config.MaxVideoSize,
 	); err != nil {
 		return nil, err
 	}
-
-	// Validate visibility if provided
-	if input.Visibility != "" {
-		if err := ValidateVisibility(input.Visibility); err != nil {
-			return nil, err
-		}
+	if input.ContentID == uuid.Nil {
+		return nil, errutil.NewInvalidArgumentError("content_id is required")
 	}
-
-	if input.IsJob {
-		if input.Location == nil {
-			return nil, errutil.NewInvalidArgumentError("location is required for job videos")
-		}
-		if input.Location.Latitude < -90 || input.Location.Latitude > 90 {
-			return nil, errutil.NewInvalidArgumentError("location.latitude must be between -90 and 90")
-		}
-		if input.Location.Longitude < -180 || input.Location.Longitude > 180 {
-			return nil, errutil.NewInvalidArgumentError("location.longitude must be between -180 and 180")
-		}
-
-		if input.JobPostReservationID == nil || strings.TrimSpace(*input.JobPostReservationID) == "" {
-			if s.config.RequireJobPostReservation {
-				s.trackJobPostMetric(ctx, "missing_required")
-				return nil, errutil.ErrJobPostReservationRequired
-			}
-			s.trackJobPostMetric(ctx, "missing_allowed")
-		} else {
-			if s.jobClient == nil {
-				s.trackJobPostMetric(ctx, "validation_client_missing")
-				return nil, errutil.ErrInternalError
-			}
-			reservationID := strings.TrimSpace(*input.JobPostReservationID)
-			valid, ownerID, _, validationErr := s.jobClient.ValidateJobPostReservation(ctx, reservationID)
-			if validationErr != nil {
-				s.trackJobPostMetric(ctx, "validation_error")
-				return nil, fmt.Errorf("validate job reservation: %w", validationErr)
-			}
-			if !valid || ownerID != input.UserID.String() {
-				s.trackJobPostMetric(ctx, "validation_failed")
-				return nil, errutil.ErrJobPostReservationInvalid
-			}
-			s.trackJobPostMetric(ctx, "validation_success")
-		}
-	}
-
-	// Set defaults
-	visibility := input.Visibility
-	if visibility == "" {
-		visibility = models.VideoVisibilityPublic
-	}
-
-	// Sanitize caption if provided
-	var sanitizedCaption *string
-	if input.Caption != nil {
-		sanitized := SanitizeCaption(*input.Caption)
-		sanitizedCaption = &sanitized
+	if err := s.ensureContentOwnership(ctx, input.ContentID, input.UserID); err != nil {
+		return nil, err
 	}
 
 	// Create video record
 	video := &models.Video{
 		ID:           uuid.New(),
+		ContentID:    input.ContentID,
 		UserID:       input.UserID,
-		Caption:      sanitizedCaption,
 		Status:       models.VideoStatusPending,
-		Visibility:   visibility,
 		SoundID:      input.SoundID,
 		SoundStartMs: input.SoundStartMs,
-		IsJob:        input.IsJob,
-	}
-
-	// Set location if provided
-	if input.Location != nil {
-		video.LocationLat = &input.Location.Latitude
-		video.LocationLng = &input.Location.Longitude
-		video.PlaceName = &input.Location.PlaceName
-		video.PlaceID = &input.Location.PlaceID
 	}
 
 	// Save video to database
 	if err := s.videoRepo.Create(ctx, video); err != nil {
 		return nil, fmt.Errorf("failed to create video: %w", err)
 	}
-
-	// Process hashtags (non-critical, log but don't fail)
-	if len(input.Hashtags) > 0 {
-		if err := s.setVideoHashtags(ctx, video.ID, input.Hashtags); err != nil {
-			slog.Warn("Failed to set hashtags",
-				"video_id", video.ID,
-				"error", err)
-		}
+	if err := s.syncContentProjection(ctx, video); err != nil {
+		s.videoRepo.HardDelete(ctx, video.ID)
+		return nil, fmt.Errorf("failed to initialize content projection: %w", err)
 	}
 
 	// Generate presigned upload URL
@@ -302,6 +218,7 @@ func (s *VideoService) InitiateVideoUpload(ctx context.Context, input InitiateVi
 
 	return &InitiateVideoUploadOutput{
 		VideoID:     video.ID,
+		ContentID:   video.ContentID,
 		UploadURL:   uploadResult.UploadURL,
 		UploadID:    uploadResult.UploadID,
 		Headers:     uploadResult.Headers,
@@ -454,6 +371,12 @@ func (s *VideoService) ConfirmVideoUpload(ctx context.Context, input ConfirmVide
 			"subject", "video-processing")
 	}
 
+	if err := s.syncContentProjection(ctx, video); err != nil {
+		slog.Warn("Failed to sync content after upload confirmation",
+			"video_id", video.ID,
+			"error", err)
+	}
+
 	return &ConfirmVideoUploadOutput{
 		Video:           video,
 		ProcessingJobID: processingJobID,
@@ -515,11 +438,7 @@ type UploadVideoDirectInput struct {
 	VideoData    []byte
 	Filename     string
 	ContentType  string
-	Caption      *string
-	Visibility   string
-	Location     *models.Location
-	Hashtags     []string
-	Mentions     []string
+	ContentID    uuid.UUID
 	SoundID      *uuid.UUID
 	SoundStartMs *int32
 }
@@ -531,64 +450,34 @@ func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoD
 		input.Filename,
 		int64(len(input.VideoData)),
 		input.ContentType,
-		input.Caption,
-		input.Hashtags,
 		s.config.MaxVideoSize,
 	); err != nil {
 		return nil, err
 	}
-
-	// Validate visibility if provided
-	if input.Visibility != "" {
-		if err := ValidateVisibility(input.Visibility); err != nil {
-			return nil, err
-		}
+	if input.ContentID == uuid.Nil {
+		return nil, errutil.NewInvalidArgumentError("content_id is required")
 	}
-
-	// Set defaults
-	visibility := input.Visibility
-	if visibility == "" {
-		visibility = models.VideoVisibilityPublic
-	}
-
-	// Sanitize caption if provided
-	var sanitizedCaption *string
-	if input.Caption != nil {
-		sanitized := SanitizeCaption(*input.Caption)
-		sanitizedCaption = &sanitized
+	if err := s.ensureContentOwnership(ctx, input.ContentID, input.UserID); err != nil {
+		return nil, err
 	}
 
 	// Create video record
 	video := &models.Video{
 		ID:           uuid.New(),
+		ContentID:    input.ContentID,
 		UserID:       input.UserID,
-		Caption:      sanitizedCaption,
 		Status:       models.VideoStatusProcessing,
-		Visibility:   visibility,
 		SoundID:      input.SoundID,
 		SoundStartMs: input.SoundStartMs,
-	}
-
-	// Set location if provided
-	if input.Location != nil {
-		video.LocationLat = &input.Location.Latitude
-		video.LocationLng = &input.Location.Longitude
-		video.PlaceName = &input.Location.PlaceName
-		video.PlaceID = &input.Location.PlaceID
 	}
 
 	// Save video to database
 	if err := s.videoRepo.Create(ctx, video); err != nil {
 		return nil, fmt.Errorf("failed to create video: %w", err)
 	}
-
-	// Process hashtags (non-critical, log but don't fail)
-	if len(input.Hashtags) > 0 {
-		if err := s.setVideoHashtags(ctx, video.ID, input.Hashtags); err != nil {
-			slog.Warn("Failed to set hashtags",
-				"video_id", video.ID,
-				"error", err)
-		}
+	if err := s.syncContentProjection(ctx, video); err != nil {
+		s.videoRepo.HardDelete(ctx, video.ID)
+		return nil, fmt.Errorf("failed to initialize content projection: %w", err)
 	}
 
 	// Upload to S3 - use standardized path with userID
@@ -652,6 +541,12 @@ func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoD
 		slog.Info("Published processing event",
 			"video_id", video.ID,
 			"subject", "video-processing")
+	}
+
+	if err := s.syncContentProjection(ctx, video); err != nil {
+		slog.Warn("Failed to sync content after direct upload",
+			"video_id", video.ID,
+			"error", err)
 	}
 
 	return &ConfirmVideoUploadOutput{
@@ -798,7 +693,16 @@ func (s *VideoService) ConfirmThumbnailUpload(ctx context.Context, input Confirm
 	}
 
 	// Reload video with files
-	return s.GetVideoByID(ctx, input.VideoID, &input.UserID)
+	updatedVideo, err := s.GetVideoByID(ctx, input.VideoID, &input.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.syncContentProjection(ctx, updatedVideo); err != nil {
+		slog.Warn("Failed to sync content after thumbnail confirmation",
+			"video_id", input.VideoID,
+			"error", err)
+	}
+	return updatedVideo, nil
 }
 
 // UploadThumbnailDirectInput holds input for direct thumbnail upload
@@ -872,7 +776,16 @@ func (s *VideoService) UploadThumbnailDirect(ctx context.Context, input UploadTh
 	}
 
 	// Reload video with files
-	return s.GetVideoByID(ctx, input.VideoID, &input.UserID)
+	updatedVideo, err := s.GetVideoByID(ctx, input.VideoID, &input.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.syncContentProjection(ctx, updatedVideo); err != nil {
+		slog.Warn("Failed to sync content after direct thumbnail upload",
+			"video_id", input.VideoID,
+			"error", err)
+	}
+	return updatedVideo, nil
 }
 
 // GetVideoByID retrieves a video by ID
@@ -883,8 +796,7 @@ func (s *VideoService) GetVideoByID(ctx context.Context, id uuid.UUID, requestin
 	if err == nil {
 		var video models.Video
 		if err := json.Unmarshal([]byte(cached), &video); err == nil {
-			// Check access for cached video
-			if !video.CanBeViewedBy(requestingUserID) {
+			if !s.canAccessVideo(ctx, &video, requestingUserID) {
 				return nil, errutil.ErrVideoAccessDenied
 			}
 			return &video, nil
@@ -901,7 +813,7 @@ func (s *VideoService) GetVideoByID(ctx context.Context, id uuid.UUID, requestin
 	}
 
 	// Check access
-	if !video.CanBeViewedBy(requestingUserID) {
+	if !s.canAccessVideo(ctx, video, requestingUserID) {
 		return nil, errutil.ErrVideoAccessDenied
 	}
 
@@ -920,325 +832,81 @@ func (s *VideoService) GetVideoByID(ctx context.Context, id uuid.UUID, requestin
 	return video, nil
 }
 
-// UpdateVideoInput holds input for updating a video
-type UpdateVideoInput struct {
-	ID         uuid.UUID
-	UserID     uuid.UUID
-	Caption    *string
-	Visibility *string
-	Location   *models.Location
-	Hashtags   []string
-	Mentions   []string
-	IsJob      *bool
-}
-
-// UpdateVideo updates a video's metadata
-func (s *VideoService) UpdateVideo(ctx context.Context, input UpdateVideoInput) (*models.Video, error) {
-	// Validate caption if provided
-	if input.Caption != nil {
-		if err := ValidateCaption(*input.Caption); err != nil {
-			return nil, err
-		}
+func (s *VideoService) ensureContentOwnership(ctx context.Context, contentID, userID uuid.UUID) error {
+	if s.contentClient == nil {
+		return errutil.ErrInternalError
 	}
-
-	// Validate visibility if provided
-	if input.Visibility != nil {
-		if err := ValidateVisibility(*input.Visibility); err != nil {
-			return nil, err
-		}
-	}
-
-	// Validate hashtags if provided
-	if input.Hashtags != nil {
-		if err := ValidateHashtags(input.Hashtags); err != nil {
-			return nil, err
-		}
-	}
-
-	// Get video
-	video, err := s.videoRepo.GetByID(ctx, input.ID)
+	item, err := s.contentClient.GetContentByID(ctx, contentID.String())
 	if err != nil {
-		return nil, fmt.Errorf("failed to get video: %w", err)
+		return fmt.Errorf("load content: %w", err)
 	}
-	if video == nil {
-		return nil, errutil.ErrVideoNotFound
+	if item == nil {
+		return errutil.NewInvalidArgumentError("content not found")
 	}
-
-	// Verify ownership
-	if video.UserID != input.UserID {
-		return nil, errutil.ErrVideoAccessDenied
-	}
-
-	// Update fields
-	if input.Caption != nil {
-		// Sanitize caption to prevent XSS
-		sanitized := SanitizeCaption(*input.Caption)
-		video.Caption = &sanitized
-	}
-	if input.Visibility != nil {
-		video.Visibility = *input.Visibility
-	}
-	if input.Location != nil {
-		video.LocationLat = &input.Location.Latitude
-		video.LocationLng = &input.Location.Longitude
-		video.PlaceName = &input.Location.PlaceName
-		video.PlaceID = &input.Location.PlaceID
-	}
-	if input.IsJob != nil {
-		video.IsJob = *input.IsJob
-	}
-
-	// Save to database
-	if err := s.videoRepo.Update(ctx, video); err != nil {
-		return nil, fmt.Errorf("failed to update video: %w", err)
-	}
-
-	// Invalidate cache
-	cacheKey := fmt.Sprintf("%s:video:%s", s.config.RedisKeyPrefix, video.ID)
-	s.redis.Del(ctx, cacheKey)
-
-	// Update hashtags if provided
-	if input.Hashtags != nil {
-		if err := s.setVideoHashtags(ctx, video.ID, input.Hashtags); err != nil {
-			slog.Warn("Failed to update hashtags",
-				"video_id", video.ID,
-				"error", err)
-		}
-	}
-
-	// Reload video with relations
-	return s.GetVideoByID(ctx, video.ID, &input.UserID)
-}
-
-// DeleteVideo deletes a video
-func (s *VideoService) DeleteVideo(ctx context.Context, videoID, userID uuid.UUID) error {
-	// Get video
-	video, err := s.videoRepo.GetByID(ctx, videoID)
-	if err != nil {
-		return fmt.Errorf("failed to get video: %w", err)
-	}
-	if video == nil {
-		return errutil.ErrVideoNotFound
-	}
-
-	// Verify ownership
-	if video.UserID != userID {
+	if strings.TrimSpace(item.GetCreatorId()) != userID.String() {
 		return errutil.ErrVideoAccessDenied
 	}
-
-	// Get all files for cleanup
-	files, err := s.videoFileRepo.GetByVideoID(ctx, videoID)
-	if err != nil {
-		return fmt.Errorf("failed to get video files: %w", err)
-	}
-
-	// Soft delete the video
-	if err := s.videoRepo.Delete(ctx, videoID); err != nil {
-		return fmt.Errorf("failed to delete video: %w", err)
-	}
-
-	// Invalidate cache
-	cacheKey := fmt.Sprintf("%s:video:%s", s.config.RedisKeyPrefix, videoID)
-	s.redis.Del(ctx, cacheKey)
-
-	// Publish deletion event for cleanup
-	fileRefs := make([]natspkg.FileReference, len(files))
-	for i, f := range files {
-		fileRefs[i] = natspkg.FileReference{
-			Bucket: f.S3Bucket,
-			Key:    f.S3Key,
-		}
-	}
-
-	event := natspkg.VideoDeletedEvent{
-		VideoID: videoID,
-		UserID:  userID,
-		Files:   fileRefs,
-	}
-
-	if err := s.natsPublisher.PublishVideoDeleted(ctx, event); err != nil {
-		slog.Error("Failed to publish NATS event",
-			"video_id", videoID,
-			"event_type", "video.deleted",
-			"error", err)
-		// Log but don't fail - cleanup can still be retried
-	} else {
-		slog.Info("Published deletion event",
-			"video_id", videoID,
-			"subject", "video-processing")
-	}
-
 	return nil
 }
 
-// ListUserVideos retrieves videos for a specific user
-func (s *VideoService) ListUserVideos(ctx context.Context, userID uuid.UUID, requestingUserID *uuid.UUID, visibility *string, limit, offset int) ([]*models.Video, int64, error) {
-	// Adjust visibility based on requester
-	effectiveVisibility := visibility
-	if requestingUserID == nil || *requestingUserID != userID {
-		// Non-owners can only see public videos
-		publicVisibility := models.VideoVisibilityPublic
-		effectiveVisibility = &publicVisibility
+func (s *VideoService) canAccessVideo(ctx context.Context, video *models.Video, requestingUserID *uuid.UUID) bool {
+	if video == nil {
+		return false
 	}
-
-	limit, offset = s.normalizePagination(limit, offset)
-
-	videos, total, err := s.videoRepo.ListByUserID(ctx, userID, effectiveVisibility, limit, offset)
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to list user videos: %w", err)
+	if requestingUserID != nil && *requestingUserID == video.UserID {
+		return true
 	}
-
-	// Batch load relations for all videos
-	if err := s.loadMultipleVideoRelations(ctx, videos); err != nil {
-		slog.Warn("Failed to batch load relations",
-			"video_count", len(videos),
-			"error", err)
+	if s.contentClient == nil {
+		return false
 	}
-
-	return videos, total, nil
+	item, err := s.contentClient.GetContentByID(ctx, video.ContentID.String())
+	if err != nil || item == nil {
+		return false
+	}
+	return item.GetState() == contentv1.ContentState_CONTENT_STATE_LIVE &&
+		item.GetVisibility() == contentv1.ContentVisibility_CONTENT_VISIBILITY_PUBLIC
 }
 
-// ListPublicVideos retrieves public, ready videos
-func (s *VideoService) ListPublicVideos(ctx context.Context, limit, offset int) ([]*models.Video, int64, error) {
-	limit, offset = s.normalizePagination(limit, offset)
-
-	// Try cache (only for first page to avoid complex key mgmt)
-	// We only cache the first page (offset 0)
-	var cacheKey string
-	if offset == 0 {
-		cacheKey = fmt.Sprintf("%s:videos:public:feed:%d", s.config.RedisKeyPrefix, limit)
-		cached, err := s.redis.Get(ctx, cacheKey).Result()
-		if err == nil {
-			var result struct {
-				Videos []*models.Video
-				Total  int64
-			}
-			if err := json.Unmarshal([]byte(cached), &result); err == nil {
-				return result.Videos, result.Total, nil
-			}
-		}
+func (s *VideoService) filterLivePublicVideos(ctx context.Context, videos []*models.Video) ([]*models.Video, error) {
+	if len(videos) == 0 {
+		return nil, nil
+	}
+	if s.contentClient == nil {
+		return nil, errutil.ErrInternalError
 	}
 
-	videos, total, err := s.videoRepo.ListPublic(ctx, limit, offset)
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to list public videos: %w", err)
-	}
-
-	// Batch load relations for all videos
-	if err := s.loadMultipleVideoRelations(ctx, videos); err != nil {
-		slog.Warn("Failed to batch load relations",
-			"video_count", len(videos),
-			"error", err)
-	}
-
-	// Cache result (short TTL)
-	if cacheKey != "" && len(videos) > 0 {
-		result := struct {
-			Videos []*models.Video
-			Total  int64
-		}{
-			Videos: videos,
-			Total:  total,
-		}
-		if encoded, err := json.Marshal(result); err == nil {
-			s.redis.Set(ctx, cacheKey, encoded, 30*time.Second)
-		}
-	}
-
-	return videos, total, nil
-}
-
-// GetVideosByHashtag retrieves videos with a specific hashtag
-func (s *VideoService) GetVideosByHashtag(ctx context.Context, hashtag string, limit, offset int) ([]*models.Video, int64, error) {
-	// Normalize hashtag
-	hashtag = models.NormalizeHashtag(hashtag)
-
-	// Get hashtag record
-	hashtagRecord, err := s.hashtagRepo.GetByName(ctx, hashtag)
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to get hashtag: %w", err)
-	}
-	if hashtagRecord == nil {
-		return []*models.Video{}, 0, nil
-	}
-
-	limit, offset = s.normalizePagination(limit, offset)
-
-	// Get video IDs with this hashtag
-	videoIDs, total, err := s.videoHashtagRepo.GetVideoIDsByHashtag(ctx, hashtagRecord.ID, limit, offset)
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to get videos by hashtag: %w", err)
-	}
-
-	// Load videos
-	videos := make([]*models.Video, 0, len(videoIDs))
-	for _, videoID := range videoIDs {
-		video, err := s.videoRepo.GetByID(ctx, videoID)
-		if err != nil {
+	contentIDs := make([]string, 0, len(videos))
+	for _, video := range videos {
+		if video == nil || video.ContentID == uuid.Nil {
 			continue
 		}
-		if video != nil && video.IsPublic() && video.IsReady() {
-			videos = append(videos, video)
+		contentIDs = append(contentIDs, video.ContentID.String())
+	}
+
+	contentsByID, err := s.contentClient.BatchGetContentsByIDs(ctx, contentIDs)
+	if err != nil {
+		return nil, fmt.Errorf("batch get content visibility: %w", err)
+	}
+
+	filtered := make([]*models.Video, 0, len(videos))
+	for _, video := range videos {
+		if video == nil {
+			continue
 		}
-	}
-
-	// Batch load relations for all videos
-	if err := s.loadMultipleVideoRelations(ctx, videos); err != nil {
-		slog.Warn("Failed to batch load relations",
-			"video_count", len(videos),
-			"error", err)
-	}
-
-	return videos, total, nil
-}
-
-// GetVideosByLocation retrieves videos near a geographic location
-func (s *VideoService) GetVideosByLocation(ctx context.Context, lat, lng, radiusKm float64, limit, offset int) ([]*models.Video, int64, error) {
-	limit, offset = s.normalizePagination(limit, offset)
-
-	videos, total, err := s.videoRepo.ListByLocation(ctx, lat, lng, radiusKm, limit, offset)
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to get videos by location: %w", err)
-	}
-
-	// Batch load relations for all videos
-	if err := s.loadMultipleVideoRelations(ctx, videos); err != nil {
-		slog.Warn("Failed to batch load relations",
-			"video_count", len(videos),
-			"error", err)
-	}
-
-	return videos, total, nil
-}
-
-// SearchVideos searches videos by description and hashtags
-// Uses improved search method with materialized view for better performance and hashtag search
-func (s *VideoService) SearchVideos(ctx context.Context, query string, limit, offset int) ([]*models.Video, int64, error) {
-	limit, offset = s.normalizePagination(limit, offset)
-
-	// Try improved search method first (uses materialized view)
-	videos, total, err := s.videoRepo.SearchByDescriptionImproved(ctx, query, limit, offset)
-	if err != nil {
-		// Fallback to direct join method if materialized view is not available
-		videos, total, err = s.videoRepo.SearchByDescriptionWithHashtags(ctx, query, limit, offset)
-		if err != nil {
-			// Final fallback to basic description-only search
-			videos, total, err = s.videoRepo.SearchByDescription(ctx, query, limit, offset)
+		item := contentsByID[video.ContentID.String()]
+		if item == nil {
+			continue
 		}
+		if item.GetState() != contentv1.ContentState_CONTENT_STATE_LIVE {
+			continue
+		}
+		if item.GetVisibility() != contentv1.ContentVisibility_CONTENT_VISIBILITY_PUBLIC {
+			continue
+		}
+		filtered = append(filtered, video)
 	}
 
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to search videos: %w", err)
-	}
-
-	// Batch load relations for all videos
-	if err := s.loadMultipleVideoRelations(ctx, videos); err != nil {
-		slog.Warn("Failed to batch load relations",
-			"video_count", len(videos),
-			"error", err)
-	}
-
-	return videos, total, nil
+	return filtered, nil
 }
 
 // GetSound retrieves a sound by ID
@@ -1263,10 +931,25 @@ func (s *VideoService) GetVideosBySound(ctx context.Context, soundID uuid.UUID, 
 
 	limit, offset = s.normalizePagination(limit, offset)
 
-	videos, total, err := s.videoRepo.ListBySoundID(ctx, soundID, limit, offset)
+	candidateVideos, err := s.videoRepo.ListBySoundID(ctx, soundID)
 	if err != nil {
 		return nil, nil, 0, fmt.Errorf("failed to get videos by sound: %w", err)
 	}
+
+	videos, err := s.filterLivePublicVideos(ctx, candidateVideos)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+
+	total := int64(len(videos))
+	if offset >= len(videos) {
+		return sound, []*models.Video{}, total, nil
+	}
+	end := offset + limit
+	if end > len(videos) {
+		end = len(videos)
+	}
+	videos = videos[offset:end]
 
 	// Batch load relations for all videos
 	if err := s.loadMultipleVideoRelations(ctx, videos); err != nil {
@@ -1294,17 +977,6 @@ func (s *VideoService) GetTrendingSounds(ctx context.Context, limit int) ([]*mod
 func (s *VideoService) SearchSounds(ctx context.Context, query string, limit, offset int) ([]*models.Sound, int64, error) {
 	limit, offset = s.normalizePagination(limit, offset)
 	return s.soundRepo.Search(ctx, query, limit, offset)
-}
-
-// SearchHashtags searches hashtags by prefix
-func (s *VideoService) SearchHashtags(ctx context.Context, query string, limit int) ([]*models.Hashtag, error) {
-	if limit <= 0 {
-		limit = s.config.DefaultPageSize
-	}
-	if limit > s.config.MaxPageSize {
-		limit = s.config.MaxPageSize
-	}
-	return s.hashtagRepo.Search(ctx, query, limit)
 }
 
 // GetProcessingStatus retrieves the processing status for a video
@@ -1396,8 +1068,8 @@ func (s *VideoService) GetPlaybackURLs(ctx context.Context, videoID uuid.UUID, u
 		return nil, errutil.ErrVideoNotFound
 	}
 
-	// Check access
-	if !video.CanBeViewedBy(userID) {
+	// Check access against canonical content state/visibility.
+	if !s.canAccessVideo(ctx, video, userID) {
 		return nil, errutil.ErrVideoAccessDenied
 	}
 
@@ -1419,14 +1091,9 @@ func (s *VideoService) GetPlaybackURLs(ctx context.Context, videoID uuid.UUID, u
 		// Continue without token (might fail if CDN requires it)
 	}
 
-	caption := ""
-	if video.Caption != nil {
-		caption = *video.Caption
-	}
 	output := &PlaybackURLsOutput{
-		VideoID:   videoID,
-		Token:     token,
-		Caption:   caption,
+		VideoID: videoID,
+		Token:   token,
 	}
 
 	// URLs without token (auth via Set-Cookie; media_kit uses httpHeaders for Cookie)
@@ -1456,11 +1123,9 @@ type VideoPlaybackInfoOutput struct {
 	VideoID      uuid.UUID
 	HlsUrl       string
 	ThumbnailUrl string
-	Caption      string
 }
 
-// BatchGetPlaybackURLs returns playback URLs and caption for multiple videos (internal use, e.g. feed enrichment).
-// Only ready, public videos are included; private or not-ready are skipped.
+// BatchGetPlaybackURLs returns playback URLs for multiple media assets.
 func (s *VideoService) BatchGetPlaybackURLs(ctx context.Context, videoIDs []uuid.UUID) ([]VideoPlaybackInfoOutput, error) {
 	if len(videoIDs) == 0 {
 		return nil, nil
@@ -1478,7 +1143,7 @@ func (s *VideoService) BatchGetPlaybackURLs(ctx context.Context, videoIDs []uuid
 		if err != nil || video == nil || !video.IsReady() {
 			continue
 		}
-		if !video.IsPublic() {
+		if !s.canAccessVideo(ctx, video, nil) {
 			continue
 		}
 		files, err := s.videoFileRepo.GetReadyFiles(ctx, videoID)
@@ -1486,9 +1151,6 @@ func (s *VideoService) BatchGetPlaybackURLs(ctx context.Context, videoIDs []uuid
 			continue
 		}
 		info := VideoPlaybackInfoOutput{VideoID: videoID}
-		if video.Caption != nil {
-			info.Caption = *video.Caption
-		}
 		for _, f := range files {
 			urlStr := s.GetCDNURL(f.S3Key, urlToken)
 			switch f.FileType {
@@ -1512,7 +1174,6 @@ type PlaybackURLsOutput struct {
 	VideoID      uuid.UUID
 	HlsUrl       string
 	ThumbnailUrl string
-	Caption      string // Video description/caption
 	Token        string // Auth token for the CDN (Set-Cookie)
 }
 
@@ -1581,40 +1242,6 @@ func (s *VideoService) loadVideoRelations(ctx context.Context, video *models.Vid
 		video.Sound = sound
 	}
 
-	// Load hashtags
-	hashtags, err := s.videoHashtagRepo.GetHashtagsByVideoID(ctx, video.ID)
-	if err != nil {
-		return err
-	}
-	video.Hashtags = make([]string, len(hashtags))
-	for i, h := range hashtags {
-		video.Hashtags[i] = h.Name
-	}
-
-	// Load mentions
-	mentionIDs, err := s.videoMentionRepo.GetMentionedUserIDs(ctx, video.ID)
-	if err != nil {
-		return err
-	}
-	video.Mentions = make([]string, len(mentionIDs))
-	for i, id := range mentionIDs {
-		video.Mentions[i] = id.String()
-	}
-
-	// Load creator info from User Service
-	if s.userClient != nil {
-		creator, err := s.userClient.GetUserSummary(ctx, video.UserID)
-		if err != nil {
-			// Log but don't fail - video can still be returned without creator info
-			slog.Warn("Failed to fetch creator for video",
-				"video_id", video.ID,
-				"user_id", video.UserID,
-				"error", err)
-		} else {
-			video.Creator = creator
-		}
-	}
-
 	// Load stats from VideoStats table (latest counts)
 	stats, err := s.videoRepo.GetStats(ctx, video.ID)
 	if err == nil && stats != nil {
@@ -1645,18 +1272,6 @@ func (s *VideoService) loadMultipleVideoRelations(ctx context.Context, videos []
 	filesMap, err := s.videoFileRepo.GetByVideoIDs(ctx, videoIDs)
 	if err != nil {
 		return fmt.Errorf("failed to batch load files: %w", err)
-	}
-
-	// Batch load hashtags
-	hashtagsMap, err := s.videoHashtagRepo.GetHashtagsByVideoIDs(ctx, videoIDs)
-	if err != nil {
-		return fmt.Errorf("failed to batch load hashtags: %w", err)
-	}
-
-	// Batch load mentions
-	mentionsMap, err := s.videoMentionRepo.GetMentionedUserIDsByVideoIDs(ctx, videoIDs)
-	if err != nil {
-		return fmt.Errorf("failed to batch load mentions: %w", err)
 	}
 
 	// Batch load stats from VideoStats table
@@ -1691,30 +1306,6 @@ func (s *VideoService) loadMultipleVideoRelations(ctx context.Context, videos []
 		}
 	}
 
-	// Collect unique user IDs for creators
-	userIDsMap := make(map[uuid.UUID]bool)
-	for _, v := range videos {
-		userIDsMap[v.UserID] = true
-	}
-	userIDs := make([]uuid.UUID, 0, len(userIDsMap))
-	for id := range userIDsMap {
-		userIDs = append(userIDs, id)
-	}
-
-	// Batch load creators from User Service
-	var creatorsMap map[uuid.UUID]*models.UserSummary
-	if s.userClient != nil && len(userIDs) > 0 {
-		creators, err := s.userClient.GetUserSummaries(ctx, userIDs)
-		if err != nil {
-			// Log but don't fail - videos can still be returned without creator info
-			slog.Warn("Failed to batch fetch creators",
-				"user_count", len(userIDs),
-				"error", err)
-		} else {
-			creatorsMap = creators
-		}
-	}
-
 	// Map loaded data back to videos
 	for _, video := range videos {
 		// Assign files
@@ -1729,31 +1320,6 @@ func (s *VideoService) loadMultipleVideoRelations(ctx context.Context, videos []
 			}
 		}
 
-		// Assign hashtags
-		if hashtags, ok := hashtagsMap[video.ID]; ok {
-			video.Hashtags = make([]string, len(hashtags))
-			for i, h := range hashtags {
-				video.Hashtags[i] = h.Name
-			}
-		} else {
-			video.Hashtags = []string{}
-		}
-
-		// Assign mentions
-		if mentionIDs, ok := mentionsMap[video.ID]; ok {
-			video.Mentions = make([]string, len(mentionIDs))
-			for i, id := range mentionIDs {
-				video.Mentions[i] = id.String()
-			}
-		} else {
-			video.Mentions = []string{}
-		}
-
-		// Assign creator
-		if creator, ok := creatorsMap[video.UserID]; ok {
-			video.Creator = creator
-		}
-
 		// Assign stats
 		if stats, ok := statsMap[video.ID]; ok {
 			video.ViewCount = stats.ViewCount
@@ -1765,25 +1331,6 @@ func (s *VideoService) loadMultipleVideoRelations(ctx context.Context, videos []
 	}
 
 	return nil
-}
-
-func (s *VideoService) setVideoHashtags(ctx context.Context, videoID uuid.UUID, hashtags []string) error {
-	hashtagIDs := make([]uuid.UUID, 0, len(hashtags))
-
-	for _, tag := range hashtags {
-		tag = models.NormalizeHashtag(tag)
-		if !models.IsValidHashtag(tag) {
-			continue
-		}
-
-		hashtagRecord, err := s.hashtagRepo.GetOrCreate(ctx, tag)
-		if err != nil {
-			return fmt.Errorf("failed to get or create hashtag %s: %w", tag, err)
-		}
-		hashtagIDs = append(hashtagIDs, hashtagRecord.ID)
-	}
-
-	return s.videoHashtagRepo.SetVideoHashtags(ctx, videoID, hashtagIDs)
 }
 
 func (s *VideoService) normalizePagination(limit, offset int) (int, int) {
@@ -1801,16 +1348,6 @@ func (s *VideoService) normalizePagination(limit, offset int) (int, int) {
 
 func strPtr(s string) *string {
 	return &s
-}
-
-func (s *VideoService) trackJobPostMetric(ctx context.Context, metric string) {
-	key := fmt.Sprintf("%s:metrics:job_upload:%s:%s", s.config.RedisKeyPrefix, metric, time.Now().UTC().Format("2006-01-02"))
-	pipe := s.redis.TxPipeline()
-	pipe.Incr(ctx, key)
-	pipe.Expire(ctx, key, 14*24*time.Hour)
-	if _, err := pipe.Exec(ctx); err != nil {
-		slog.Warn("Failed to write job-upload metric", "metric", metric, "error", err)
-	}
 }
 
 // UpdateVideoStatusInput holds input for updating video status
@@ -1887,7 +1424,60 @@ func (s *VideoService) UpdateVideoStatus(ctx context.Context, input UpdateVideoS
 		}
 	}
 
+	video.Status = input.Status
+	if err := s.syncContentProjection(ctx, video); err != nil {
+		slog.Warn("Failed to sync content after status update",
+			"video_id", input.VideoID,
+			"status", input.Status,
+			"error", err)
+	}
+
 	return nil
+}
+
+func (s *VideoService) syncContentProjection(ctx context.Context, video *models.Video) error {
+	if s.contentClient == nil || video == nil {
+		return nil
+	}
+
+	heroMedia := s.buildHeroMediaSnapshot(ctx, video)
+	req := &contentv1.UpsertHeroMediaRequest{
+		ContentId: video.ContentID.String(),
+		CreatorId: video.UserID.String(),
+		HeroMedia: heroMedia,
+	}
+	return s.contentClient.UpsertHeroMedia(ctx, req)
+}
+
+func (s *VideoService) buildHeroMediaSnapshot(ctx context.Context, video *models.Video) *contentv1.HeroMedia {
+	hero := &contentv1.HeroMedia{
+		MediaAssetId:     video.ID.String(),
+		ProcessingStatus: video.Status,
+	}
+
+	files, err := s.videoFileRepo.GetByVideoID(ctx, video.ID)
+	if err != nil {
+		return hero
+	}
+	for _, file := range files {
+		if file == nil || file.ProcessingStatus != models.ProcessingStatusCompleted {
+			continue
+		}
+		url := s.GetCDNURL(file.S3Key, "")
+		switch file.FileType {
+		case models.FileTypeThumbnail:
+			if hero.ThumbnailUrl == "" {
+				hero.ThumbnailUrl = url
+			}
+		case models.FileTypeHLS:
+			lower := strings.ToLower(file.S3Key)
+			isMaster := strings.HasSuffix(lower, "master.m3u8") || strings.HasSuffix(lower, "main.m3u8")
+			if isMaster || hero.HlsUrl == "" {
+				hero.HlsUrl = url
+			}
+		}
+	}
+	return hero
 }
 
 // AddVideoFileInput holds input for adding a video file

@@ -82,24 +82,15 @@ func (h *VideoServiceHandler) InitiateVideoUpload(
 		Filename:    req.Msg.GetFilename(),
 		FileSize:    req.Msg.GetFileSize(),
 		ContentType: req.Msg.GetContentType(),
-		Hashtags:    req.Msg.GetHashtags(),
-		Mentions:    req.Msg.GetMentions(),
 	}
-
-	if req.Msg.Caption != nil {
-		input.Caption = req.Msg.Caption
+	if req.Msg.GetContentId() == "" {
+		return nil, errutil.NewInvalidArgumentError("content_id is required")
 	}
-	if req.Msg.Visibility != nil {
-		input.Visibility = visibilityToString(*req.Msg.Visibility)
+	contentID, err := uuid.Parse(req.Msg.GetContentId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid content_id")
 	}
-	if req.Msg.GetLocation() != nil {
-		input.Location = &models.Location{
-			Latitude:  req.Msg.GetLocation().GetLatitude(),
-			Longitude: req.Msg.GetLocation().GetLongitude(),
-			PlaceName: req.Msg.GetLocation().GetPlaceName(),
-			PlaceID:   req.Msg.GetLocation().GetPlaceId(),
-		}
-	}
+	input.ContentID = contentID
 	if req.Msg.SoundId != nil {
 		soundID, err := uuid.Parse(*req.Msg.SoundId)
 		if err == nil {
@@ -108,12 +99,6 @@ func (h *VideoServiceHandler) InitiateVideoUpload(
 	}
 	if req.Msg.SoundStartMs != nil {
 		input.SoundStartMs = req.Msg.SoundStartMs
-	}
-	if req.Msg.IsJob != nil {
-		input.IsJob = *req.Msg.IsJob
-	}
-	if req.Msg.JobPostReservationId != nil {
-		input.JobPostReservationID = req.Msg.JobPostReservationId
 	}
 
 	output, err := h.videoService.InitiateVideoUpload(ctx, input)
@@ -124,6 +109,7 @@ func (h *VideoServiceHandler) InitiateVideoUpload(
 	// Build response
 	resp := &videov1.InitiateVideoUploadResponse{
 		VideoId:     output.VideoID.String(),
+		ContentId:   output.ContentID.String(),
 		UploadUrl:   output.UploadURL,
 		UploadId:    output.UploadID,
 		Headers:     output.Headers,
@@ -229,24 +215,15 @@ func (h *VideoServiceHandler) UploadVideoDirect(
 		VideoData:   req.Msg.GetVideoData(),
 		Filename:    req.Msg.GetFilename(),
 		ContentType: req.Msg.GetContentType(),
-		Hashtags:    req.Msg.GetHashtags(),
-		Mentions:    req.Msg.GetMentions(),
 	}
-
-	if req.Msg.Caption != nil {
-		input.Caption = req.Msg.Caption
+	if req.Msg.GetContentId() == "" {
+		return nil, errutil.NewInvalidArgumentError("content_id is required")
 	}
-	if req.Msg.Visibility != nil {
-		input.Visibility = visibilityToString(*req.Msg.Visibility)
+	contentID, err := uuid.Parse(req.Msg.GetContentId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid content_id")
 	}
-	if req.Msg.GetLocation() != nil {
-		input.Location = &models.Location{
-			Latitude:  req.Msg.GetLocation().GetLatitude(),
-			Longitude: req.Msg.GetLocation().GetLongitude(),
-			PlaceName: req.Msg.GetLocation().GetPlaceName(),
-			PlaceID:   req.Msg.GetLocation().GetPlaceId(),
-		}
-	}
+	input.ContentID = contentID
 	if req.Msg.SoundId != nil {
 		soundID, err := uuid.Parse(*req.Msg.SoundId)
 		if err == nil {
@@ -397,126 +374,6 @@ func (h *VideoServiceHandler) GetVideo(
 	}
 
 	return connect.NewResponse(resp), nil
-}
-
-// UpdateVideo updates a video's metadata
-func (h *VideoServiceHandler) UpdateVideo(
-	ctx context.Context,
-	req *connect.Request[videov1.UpdateVideoRequest],
-) (*connect.Response[videov1.UpdateVideoResponse], error) {
-	userID, err := getUserIDFromContext(ctx)
-	if err != nil {
-		return nil, errutil.ToConnectError(err)
-	}
-
-	videoID, err := uuid.Parse(req.Msg.GetId())
-	if err != nil {
-		return nil, errutil.NewInvalidArgumentError("invalid video id")
-	}
-
-	input := service.UpdateVideoInput{
-		ID:       videoID,
-		UserID:   userID,
-		Hashtags: req.Msg.GetHashtags(),
-		Mentions: req.Msg.GetMentions(),
-	}
-
-	if req.Msg.Caption != nil {
-		input.Caption = req.Msg.Caption
-	}
-	if req.Msg.Visibility != nil {
-		visibility := visibilityToString(*req.Msg.Visibility)
-		input.Visibility = &visibility
-	}
-	if req.Msg.GetLocation() != nil {
-		input.Location = &models.Location{
-			Latitude:  req.Msg.GetLocation().GetLatitude(),
-			Longitude: req.Msg.GetLocation().GetLongitude(),
-			PlaceName: req.Msg.GetLocation().GetPlaceName(),
-			PlaceID:   req.Msg.GetLocation().GetPlaceId(),
-		}
-	}
-	if req.Msg.IsJob != nil {
-		input.IsJob = req.Msg.IsJob
-	}
-
-	video, err := h.videoService.UpdateVideo(ctx, input)
-	if err != nil {
-		return nil, errutil.ToConnectError(err)
-	}
-
-	resp := &videov1.UpdateVideoResponse{
-		Video: videoToProto(video, h.cdnDomain),
-	}
-
-	return connect.NewResponse(resp), nil
-}
-
-// DeleteVideo deletes a video
-func (h *VideoServiceHandler) DeleteVideo(
-	ctx context.Context,
-	req *connect.Request[videov1.DeleteVideoRequest],
-) (*connect.Response[videov1.DeleteVideoResponse], error) {
-	userID, err := getUserIDFromContext(ctx)
-	if err != nil {
-		return nil, errutil.ToConnectError(err)
-	}
-
-	videoID, err := uuid.Parse(req.Msg.GetId())
-	if err != nil {
-		return nil, errutil.NewInvalidArgumentError("invalid video id")
-	}
-
-	if err := h.videoService.DeleteVideo(ctx, videoID, userID); err != nil {
-		return nil, errutil.ToConnectError(err)
-	}
-
-	return connect.NewResponse(&videov1.DeleteVideoResponse{
-		Success: true,
-	}), nil
-}
-
-// GetUserVideos stub: use feed.v1.FeedService/GetCreatorFeed or video.v1.InternalVideoService/GetUserVideos (internal callers).
-func (h *VideoServiceHandler) GetUserVideos(
-	ctx context.Context,
-	req *connect.Request[videov1.GetUserVideosRequest],
-) (*connect.Response[videov1.GetUserVideosResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, fmt.Errorf("use feed.v1.FeedService/GetCreatorFeed or video.v1.InternalVideoService/GetUserVideos"))
-}
-
-// ListVideos lists public videos
-func (h *VideoServiceHandler) ListVideos(
-	ctx context.Context,
-	req *connect.Request[videov1.ListVideosRequest],
-) (*connect.Response[videov1.ListVideosResponse], error) {
-	limit, offset := paginationFromRequest(req.Msg.GetPagination())
-
-	videos, total, err := h.videoService.ListPublicVideos(ctx, limit, offset)
-	if err != nil {
-		return nil, errutil.ToConnectError(err)
-	}
-
-	resp := &videov1.ListVideosResponse{
-		Videos:     videosToProto(videos, h.cdnDomain),
-		Pagination: paginationResponse(limit, offset, total),
-	}
-
-	return connect.NewResponse(resp), nil
-}
-
-// GetVideosByHashtag, GetVideosByLocation, SearchVideos, SearchHashtags: moved to InternalVideoService.
-// Stubs for backward compatibility with current vihi-gen-go until it is regenerated from proto.
-func (h *VideoServiceHandler) GetVideosByHashtag(context.Context, *connect.Request[videov1.GetVideosByHashtagRequest]) (*connect.Response[videov1.GetVideosByHashtagResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, fmt.Errorf("use feed.v1.FeedService/GetVideosByHashtag or video.v1.InternalVideoService/GetVideosByHashtag"))
-}
-func (h *VideoServiceHandler) GetVideosByLocation(context.Context, *connect.Request[videov1.GetVideosByLocationRequest]) (*connect.Response[videov1.GetVideosByLocationResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, fmt.Errorf("use feed.v1.FeedService/GetVideosByLocation or video.v1.InternalVideoService/GetVideosByLocation"))
-}
-func (h *VideoServiceHandler) SearchVideos(context.Context, *connect.Request[videov1.SearchVideosRequest]) (*connect.Response[videov1.SearchVideosResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, fmt.Errorf("use feed.v1.FeedService/SearchVideos or video.v1.InternalVideoService/SearchVideos"))
-}
-func (h *VideoServiceHandler) SearchHashtags(context.Context, *connect.Request[videov1.SearchHashtagsRequest]) (*connect.Response[videov1.SearchHashtagsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, fmt.Errorf("use feed.v1.FeedService/SearchHashtags or video.v1.InternalVideoService/SearchHashtags"))
 }
 
 // GetSound retrieves a sound by ID
@@ -685,12 +542,11 @@ func videoToProto(v *models.Video, cdnDomain string) *videov1.Video {
 	// Engagement stats (view_count, like_count, etc.) moved to interaction service; not set on Video proto.
 	proto := &videov1.Video{
 		Id:         v.ID.String(),
+		ContentId:  v.ContentID.String(),
 		UserId:     v.UserID.String(),
 		Status:     statusToProto(v.Status),
-		Visibility: visibilityToProto(v.Visibility),
 		CreatedAt:  v.CreatedAt.Unix(),
-		Hashtags:   v.Hashtags,
-		Mentions:   v.Mentions,
+		UpdatedAt:  v.UpdatedAt.Unix(),
 	}
 
 	// Add metadata_json if metadata is present
@@ -700,9 +556,6 @@ func videoToProto(v *models.Video, cdnDomain string) *videov1.Video {
 		}
 	}
 
-	if v.Caption != nil {
-		proto.Caption = *v.Caption
-	}
 	if v.DurationMs != nil {
 		proto.DurationMs = *v.DurationMs
 	}
@@ -735,34 +588,9 @@ func videoToProto(v *models.Video, cdnDomain string) *videov1.Video {
 		}
 	}
 
-	// Set location if available
-	if v.LocationLat != nil && v.LocationLng != nil {
-		proto.Location = &videov1.Location{
-			Latitude:  *v.LocationLat,
-			Longitude: *v.LocationLng,
-		}
-		if v.PlaceName != nil {
-			proto.Location.PlaceName = *v.PlaceName
-		}
-		if v.PlaceID != nil {
-			proto.Location.PlaceId = *v.PlaceID
-		}
-	}
-
 	// Set sound if available
 	if v.Sound != nil {
 		proto.Sound = soundToProto(v.Sound)
-	}
-
-	proto.IsJob = v.IsJob
-
-	// Set creator if available
-	if v.Creator != nil {
-		proto.Creator = &videov1.UserSummary{
-			Id:        v.Creator.ID.String(),
-			Username:  v.Creator.Username,
-			AvatarUrl: v.Creator.AvatarURL,
-		}
 	}
 
 	return proto
@@ -808,18 +636,6 @@ func soundsToProto(sounds []*models.Sound) []*videov1.Sound {
 	result := make([]*videov1.Sound, len(sounds))
 	for i, s := range sounds {
 		result[i] = soundToProto(s)
-	}
-	return result
-}
-
-func hashtagsToProto(hashtags []*models.Hashtag) []*videov1.Hashtag {
-	result := make([]*videov1.Hashtag, len(hashtags))
-	for i, h := range hashtags {
-		result[i] = &videov1.Hashtag{
-			Id:       h.ID.String(),
-			Name:     h.Name,
-			UseCount: h.UseCount,
-		}
 	}
 	return result
 }
@@ -905,28 +721,6 @@ func processingStatusToProto(status string) videov1.ProcessingStatus {
 		return videov1.ProcessingStatus_PROCESSING_STATUS_FAILED
 	default:
 		return videov1.ProcessingStatus_PROCESSING_STATUS_UNSPECIFIED
-	}
-}
-
-func visibilityToProto(visibility string) videov1.VideoVisibility {
-	switch visibility {
-	case models.VideoVisibilityPublic:
-		return videov1.VideoVisibility_VIDEO_VISIBILITY_PUBLIC
-	case models.VideoVisibilityPrivate:
-		return videov1.VideoVisibility_VIDEO_VISIBILITY_PRIVATE
-	default:
-		return videov1.VideoVisibility_VIDEO_VISIBILITY_UNSPECIFIED
-	}
-}
-
-func visibilityToString(v videov1.VideoVisibility) string {
-	switch v {
-	case videov1.VideoVisibility_VIDEO_VISIBILITY_PUBLIC:
-		return models.VideoVisibilityPublic
-	case videov1.VideoVisibility_VIDEO_VISIBILITY_PRIVATE:
-		return models.VideoVisibilityPrivate
-	default:
-		return models.VideoVisibilityPublic
 	}
 }
 

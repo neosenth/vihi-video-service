@@ -25,7 +25,6 @@ import (
 	"vihi-video-service/internal/middleware"
 	"vihi-video-service/internal/repository"
 	"vihi-video-service/internal/service"
-	"vihi-video-service/pkg/distributed"
 	natspkg "vihi-video-service/pkg/nats"
 	"vihi-video-service/pkg/s3"
 
@@ -95,15 +94,15 @@ func main() {
 
 	// Initialize S3 client
 	s3Client, err := s3.NewClient(s3.ClientConfig{
-		Endpoint:        cfg.S3.Endpoint,
-		Region:          cfg.S3.Region,
-		AccessKeyID:     cfg.S3.AccessKeyID,
-		SecretAccessKey: cfg.S3.SecretAccessKey,
-		MediaBucket:     cfg.S3.MediaBucket,
+		Endpoint:         cfg.S3.Endpoint,
+		Region:           cfg.S3.Region,
+		AccessKeyID:      cfg.S3.AccessKeyID,
+		SecretAccessKey:  cfg.S3.SecretAccessKey,
+		MediaBucket:      cfg.S3.MediaBucket,
 		VideoInputBucket: cfg.S3.VideoInputBucket,
-		UsePathStyle:    cfg.S3.UsePathStyle,
-		UploadExpiry:    cfg.S3.UploadExpiry,
-		MultipartSize:   cfg.S3.MultipartSize,
+		UsePathStyle:     cfg.S3.UsePathStyle,
+		UploadExpiry:     cfg.S3.UploadExpiry,
+		MultipartSize:    cfg.S3.MultipartSize,
 	})
 	if err != nil {
 		log.Fatalf("Failed to initialize S3 client: %v", err)
@@ -125,31 +124,18 @@ func main() {
 	defer natsPublisher.Close()
 	logger.Info("Initialized NATS publisher")
 
-	// Initialize User Service client
-	userClient := client.NewUserClient(client.UserClientConfig{
-		BaseURL:     cfg.UserService.URL,
-		Timeout:     cfg.UserService.Timeout,
-		CacheTTL:    cfg.UserService.CacheTTL,
+	contentClient := client.NewContentClient(client.ContentClientConfig{
+		BaseURL:     cfg.ContentService.URL,
+		Timeout:     cfg.ContentService.Timeout,
 		ServiceName: cfg.Service.ServiceName,
 	})
-	logger.Info("Initialized User Service client", "url", cfg.UserService.URL)
-
-	// Initialize Job Service client for reservation validation
-	jobClient := client.NewJobClient(client.JobClientConfig{
-		BaseURL:     cfg.JobService.URL,
-		Timeout:     cfg.JobService.Timeout,
-		ServiceName: cfg.Service.ServiceName,
-	})
-	logger.Info("Initialized Job Service client", "url", cfg.JobService.URL)
+	logger.Info("Initialized Content Service client", "url", cfg.ContentService.URL)
 
 	// Initialize repositories
 	videoRepo := repository.NewVideoRepository(db)
 	videoFileRepo := repository.NewVideoFileRepository(db)
 	uploadSessionRepo := repository.NewUploadSessionRepository(db)
 	soundRepo := repository.NewSoundRepository(db)
-	hashtagRepo := repository.NewHashtagRepository(db)
-	videoHashtagRepo := repository.NewVideoHashtagRepository(db)
-	videoMentionRepo := repository.NewVideoMentionRepository(db)
 
 	// Initialize service
 	videoService := service.NewVideoService(
@@ -163,20 +149,15 @@ func main() {
 			MediaAuthSecret:   cfg.Service.MediaAuthSecret,
 			MediaCDNDomain:    cfg.Service.MediaCDNDomain,
 			MediaCookieDomain: cfg.Service.MediaCookieDomain,
-			RequireJobPostReservation: cfg.Service.RequireJobPostReservation,
 		},
 		s3Client,
 		natsPublisher,
 		redisClient,
-		userClient,
-		jobClient,
+		contentClient,
 		videoRepo,
 		videoFileRepo,
 		uploadSessionRepo,
 		soundRepo,
-		hashtagRepo,
-		videoHashtagRepo,
-		videoMentionRepo,
 	)
 
 	// Initialize handler
@@ -233,65 +214,6 @@ func main() {
 		Handler: h2c.NewHandler(mux, &http2.Server{}),
 	}
 
-	// Initialize distributed lock for search index refresh
-	distLock := distributed.NewLock(redisClient, cfg.Redis.KeyPrefix)
-
-	// Start background search index refresh goroutine
-	var searchIndexTicker *time.Ticker
-	searchIndexDone := make(chan struct{})
-	if cfg.Service.SearchIndexRefreshEnabled {
-		searchIndexTicker = time.NewTicker(cfg.Service.SearchIndexRefreshInterval)
-		go func() {
-			logger.Info("Search index refresh background task started",
-				"interval", cfg.Service.SearchIndexRefreshInterval,
-				"lockTTL", cfg.Service.SearchIndexLockTTL)
-
-			for {
-				select {
-				case <-searchIndexDone:
-					logger.Info("Search index refresh background task stopped")
-					return
-				case <-searchIndexTicker.C:
-					refreshCtx, refreshCancel := context.WithTimeout(context.Background(), cfg.Service.SearchIndexLockTTL)
-
-					// Try to acquire distributed lock
-					acquired, err := distLock.Acquire(refreshCtx, "search-index-refresh", cfg.Service.SearchIndexLockTTL)
-					if err != nil {
-						logger.Error("Failed to acquire search index refresh lock", "error", err)
-						refreshCancel()
-						continue
-					}
-
-					if !acquired {
-						logger.Debug("Search index refresh skipped - another instance is running")
-						refreshCancel()
-						continue
-					}
-
-					// Execute the refresh
-					logger.Info("Starting search index refresh")
-					startTime := time.Now()
-
-					if err := videoRepo.RefreshSearchIndex(refreshCtx); err != nil {
-						logger.Error("Failed to refresh search index", "error", err)
-					} else {
-						logger.Info("Search index refreshed successfully",
-							"duration", time.Since(startTime))
-					}
-
-					// Release the lock
-					if err := distLock.Release(refreshCtx, "search-index-refresh"); err != nil {
-						logger.Error("Failed to release search index refresh lock", "error", err)
-					}
-
-					refreshCancel()
-				}
-			}
-		}()
-	} else {
-		logger.Info("Search index refresh is disabled")
-	}
-
 	// Start server in goroutine
 	go func() {
 		logger.Info("Server listening", "addr", cfg.GetServerAddr())
@@ -306,12 +228,6 @@ func main() {
 	<-quit
 
 	logger.Info("Shutting down server...")
-
-	// Stop search index refresh ticker
-	if searchIndexTicker != nil {
-		searchIndexTicker.Stop()
-		close(searchIndexDone)
-	}
 
 	// Graceful shutdown
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.Server.ShutdownTimeout)

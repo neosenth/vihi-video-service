@@ -19,28 +19,15 @@ const (
 	VideoStatusDeleted    = "deleted"
 )
 
-// VideoVisibility represents who can see a video
-const (
-	VideoVisibilityPublic  = "public"
-	VideoVisibilityPrivate = "private"
-)
-
 // Video represents a video in the system
 type Video struct {
 	ID           uuid.UUID  `db:"id"`
+	ContentID    uuid.UUID  `db:"content_id"`
 	UserID       uuid.UUID  `db:"user_id"`
-	Caption      *string    `db:"caption"` // User-facing video text (formerly description)
 	Status       string     `db:"status"`
-	Visibility   string     `db:"visibility"`
 	DurationMs   *int32     `db:"duration_ms"`
 	SoundID      *uuid.UUID `db:"sound_id"`
 	SoundStartMs *int32     `db:"sound_start_ms"`
-
-	// Location data
-	LocationLat *float64 `db:"location_lat"`
-	LocationLng *float64 `db:"location_lng"`
-	PlaceName   *string  `db:"place_name"`
-	PlaceID     *string  `db:"place_id"`
 
 	// Stats (eventually consistent, moved to VideoStats table)
 	ViewCount    int64 `db:"view_count"`
@@ -59,20 +46,10 @@ type Video struct {
 	UpdatedAt   time.Time  `db:"updated_at"`
 	DeletedAt   *time.Time `db:"deleted_at"` // Soft delete timestamp
 
-	// Gig job: when true, this video is a job posting (vihi-job-service)
-	IsJob bool `db:"is_job"`
-
 	// Joined fields (not stored in videos table)
-	Sound    *Sound       `db:"-"`
-	Hashtags []string     `db:"-"`
-	Mentions []string     `db:"-"`
-	Files    []*VideoFile `db:"-"`
-	Creator  *UserSummary `db:"-"`
-}
-
-// IsPublic returns true if the video is publicly visible
-func (v *Video) IsPublic() bool {
-	return v.Visibility == VideoVisibilityPublic
+	Sound   *Sound       `db:"-"`
+	Files   []*VideoFile `db:"-"`
+	Creator *UserSummary `db:"-"`
 }
 
 // IsReady returns true if the video is ready for playback
@@ -85,30 +62,9 @@ func (v *Video) IsDeleted() bool {
 	return v.DeletedAt != nil
 }
 
-// CanBeViewedBy checks if a user can view this video
-func (v *Video) CanBeViewedBy(userID *uuid.UUID) bool {
-	// Public videos can be viewed by anyone
-	if v.IsPublic() {
-		return true
-	}
-	// Private videos can only be viewed by the owner
-	if userID != nil && *userID == v.UserID {
-		return true
-	}
-	return false
-}
-
 // CanBeEditedBy checks if a user can edit this video
 func (v *Video) CanBeEditedBy(userID uuid.UUID) bool {
 	return v.UserID == userID
-}
-
-// Location represents a geographic location
-type Location struct {
-	Latitude  float64
-	Longitude float64
-	PlaceName string
-	PlaceID   string
 }
 
 // UserSummary contains minimal user info for embedding in videos
