@@ -50,6 +50,11 @@ func (r *VideoRepository) Create(ctx context.Context, video *models.Video) error
 	}
 	video.CreatedAt = now
 	video.UpdatedAt = now
+	soundStartMs := int32(0)
+	if video.SoundStartMs != nil {
+		soundStartMs = *video.SoundStartMs
+		video.SoundStartMs = &soundStartMs
+	}
 
 	_, err := r.db.ExecContext(
 		ctx,
@@ -60,7 +65,7 @@ func (r *VideoRepository) Create(ctx context.Context, video *models.Video) error
 		video.Status,
 		video.DurationMs,
 		video.SoundID,
-		video.SoundStartMs,
+		soundStartMs,
 		video.Metadata,
 		video.ContentHash,
 		video.CreatedAt,
