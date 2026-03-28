@@ -180,12 +180,12 @@ func Load() (*Config, error) {
 			MediaCookieDomain: deriveMediaCookieDomain(getEnv("MEDIA_CDN_DOMAIN", "")),
 		},
 		UserService: UserServiceConfig{
-			URL:      getEnv("USER_SERVICE_URL", "http://localhost:8001"),
+			URL:      getEnv("USER_SERVICE_URL", ""),
 			Timeout:  getEnvDuration("USER_SERVICE_TIMEOUT", 5*time.Second),
 			CacheTTL: getEnvDuration("USER_SERVICE_CACHE_TTL", 5*time.Minute),
 		},
 		ContentService: ContentServiceConfig{
-			URL:     getEnv("CONTENT_SERVICE_URL", "http://localhost:8016"),
+			URL:     getEnv("CONTENT_SERVICE_URL", ""),
 			Timeout: getEnvDuration("CONTENT_SERVICE_TIMEOUT", 5*time.Second),
 		},
 	}
