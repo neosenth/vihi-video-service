@@ -8,7 +8,7 @@
 -- - sound attachment / usage counts
 --
 -- Content semantics live in content-service.
--- Job semantics live in job-service.
+-- Gig semantics live in gig-service.
 -- ============================================================================
 
 DO $$
