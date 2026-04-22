@@ -117,6 +117,7 @@ func main() {
 		AuthToken:         cfg.NATS.AuthToken,
 		ProcessingSubject: cfg.NATS.ProcessingSubject,
 		StatusSubject:     cfg.NATS.StatusSubject,
+		SubtitleSubject:   cfg.NATS.SubtitleSubject,
 		WriteTimeout:      cfg.NATS.WriteTimeout,
 		RequiredAcks:      cfg.NATS.RequiredAcks,
 	})
@@ -136,6 +137,7 @@ func main() {
 	// Initialize repositories
 	videoRepo := repository.NewVideoRepository(db)
 	videoFileRepo := repository.NewVideoFileRepository(db)
+	captionTrackRepo := repository.NewCaptionTrackRepository(db)
 	uploadSessionRepo := repository.NewUploadSessionRepository(db)
 	soundRepo := repository.NewSoundRepository(db)
 
@@ -158,6 +160,7 @@ func main() {
 		contentClient,
 		videoRepo,
 		videoFileRepo,
+		captionTrackRepo,
 		uploadSessionRepo,
 		soundRepo,
 	)

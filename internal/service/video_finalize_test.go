@@ -60,4 +60,3 @@ func TestAddVideoInputsContainMasterManifest(t *testing.T) {
 		t.Fatal("expected add inputs to require a master manifest")
 	}
 }
-

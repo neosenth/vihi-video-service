@@ -515,9 +515,19 @@ func (h *VideoServiceHandler) GetPlaybackURLs(
 	}
 
 	resp := &videov1.GetPlaybackURLsResponse{
-		VideoId:      urls.VideoID.String(),
-		HlsUrl:       urls.HlsUrl,
-		ThumbnailUrl: urls.ThumbnailUrl,
+		VideoId:             urls.VideoID.String(),
+		HlsUrl:              urls.HlsUrl,
+		ThumbnailUrl:        urls.ThumbnailUrl,
+		SourceCaptionLocale: urls.SourceCaptionLocale,
+	}
+	for _, track := range urls.CaptionTracks {
+		resp.CaptionTracks = append(resp.CaptionTracks, &videov1.CaptionTrack{
+			Locale:   track.Locale,
+			IsSource: track.IsSource,
+			Url:      track.URL,
+			Format:   track.Format,
+			Status:   track.Status,
+		})
 	}
 
 	// Set cookie for HLS playback if token is present (auth via Cookie; no token in URL)
@@ -541,12 +551,12 @@ func videoToProto(v *models.Video, cdnDomain string) *videov1.Video {
 
 	// Engagement stats (view_count, like_count, etc.) moved to interaction service; not set on Video proto.
 	proto := &videov1.Video{
-		Id:         v.ID.String(),
-		ContentId:  v.ContentID.String(),
-		UserId:     v.UserID.String(),
-		Status:     statusToProto(v.Status),
-		CreatedAt:  v.CreatedAt.Unix(),
-		UpdatedAt:  v.UpdatedAt.Unix(),
+		Id:        v.ID.String(),
+		ContentId: v.ContentID.String(),
+		UserId:    v.UserID.String(),
+		Status:    statusToProto(v.Status),
+		CreatedAt: v.CreatedAt.Unix(),
+		UpdatedAt: v.UpdatedAt.Unix(),
 	}
 
 	// Add metadata_json if metadata is present

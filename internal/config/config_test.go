@@ -8,14 +8,15 @@ func TestValidateRequiresExplicitVideoDependenciesInCluster(t *testing.T) {
 	t.Setenv("CONTENT_SERVICE_URL", "")
 	t.Setenv("NATS_SUBJECT_PROCESSING", "")
 	t.Setenv("NATS_SUBJECT_STATUS", "")
+	t.Setenv("NATS_SUBJECT_SUBTITLE_REQUESTS", "")
 
 	cfg := &Config{
 		S3: S3Config{
-			AccessKeyID:     "key",
-			SecretAccessKey: "secret",
-			MediaBucket:     "bucket",
+			AccessKeyID:      "key",
+			SecretAccessKey:  "secret",
+			MediaBucket:      "bucket",
 			VideoInputBucket: "input",
-			Region:          "auto",
+			Region:           "auto",
 		},
 		Database: DatabaseConfig{URL: "postgres://db", MaxOpenConns: 1, MaxIdleConns: 1},
 		NATS: NATSConfig{
@@ -23,6 +24,7 @@ func TestValidateRequiresExplicitVideoDependenciesInCluster(t *testing.T) {
 			AuthToken:         "token",
 			ProcessingSubject: "vihi.video.lifecycle.events.v1",
 			StatusSubject:     "vihi.video.processing.events.v1",
+			SubtitleSubject:   "vihi.localization.subtitles.requested.v1",
 		},
 		Server: ServerConfig{Port: 8002, Host: "0.0.0.0"},
 		Service: ServiceConfig{
@@ -47,6 +49,7 @@ func TestValidateAllowsClusterVideoDependencies(t *testing.T) {
 	t.Setenv("CONTENT_SERVICE_URL", "http://content-service:8016")
 	t.Setenv("NATS_SUBJECT_PROCESSING", "vihi.video.lifecycle.events.v1")
 	t.Setenv("NATS_SUBJECT_STATUS", "vihi.video.processing.events.v1")
+	t.Setenv("NATS_SUBJECT_SUBTITLE_REQUESTS", "vihi.localization.subtitles.requested.v1")
 
 	cfg := &Config{
 		S3: S3Config{
@@ -62,6 +65,7 @@ func TestValidateAllowsClusterVideoDependencies(t *testing.T) {
 			AuthToken:         "token",
 			ProcessingSubject: "vihi.video.lifecycle.events.v1",
 			StatusSubject:     "vihi.video.processing.events.v1",
+			SubtitleSubject:   "vihi.localization.subtitles.requested.v1",
 		},
 		Server: ServerConfig{Port: 8002, Host: "0.0.0.0"},
 		Service: ServiceConfig{

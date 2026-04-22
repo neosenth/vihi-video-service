@@ -18,15 +18,15 @@ import (
 
 // ClientConfig holds the S3 client configuration
 type ClientConfig struct {
-	Endpoint        string
-	Region          string
-	AccessKeyID     string
-	SecretAccessKey string
-	MediaBucket     string // Bucket for processed media (HLS, thumbnails, sounds)
+	Endpoint         string
+	Region           string
+	AccessKeyID      string
+	SecretAccessKey  string
+	MediaBucket      string // Bucket for processed media (HLS, thumbnails, sounds)
 	VideoInputBucket string // Bucket for source video uploads (triggers processing pipeline)
-	UsePathStyle    bool   // For MinIO compatibility
-	UploadExpiry    time.Duration
-	MultipartSize   int64 // Threshold for multipart uploads (100MB default)
+	UsePathStyle     bool   // For MinIO compatibility
+	UploadExpiry     time.Duration
+	MultipartSize    int64 // Threshold for multipart uploads (100MB default)
 }
 
 // Client wraps the S3 SDK client with video-specific operations

@@ -22,6 +22,7 @@ DROP TABLE IF EXISTS processing_metrics;
 DROP TABLE IF EXISTS processing_tasks;
 DROP TABLE IF EXISTS processing_jobs;
 DROP TABLE IF EXISTS upload_sessions;
+DROP TABLE IF EXISTS caption_tracks;
 DROP TABLE IF EXISTS video_files;
 DROP TABLE IF EXISTS video_stats;
 

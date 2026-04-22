@@ -76,6 +76,7 @@ type VideoService struct {
 	contentClient     *client.ContentClient
 	videoRepo         *repository.VideoRepository
 	videoFileRepo     *repository.VideoFileRepository
+	captionTrackRepo  *repository.CaptionTrackRepository
 	uploadSessionRepo *repository.UploadSessionRepository
 	soundRepo         *repository.SoundRepository
 }
@@ -89,6 +90,7 @@ func NewVideoService(
 	contentClient *client.ContentClient,
 	videoRepo *repository.VideoRepository,
 	videoFileRepo *repository.VideoFileRepository,
+	captionTrackRepo *repository.CaptionTrackRepository,
 	uploadSessionRepo *repository.UploadSessionRepository,
 	soundRepo *repository.SoundRepository,
 ) *VideoService {
@@ -100,6 +102,7 @@ func NewVideoService(
 		contentClient:     contentClient,
 		videoRepo:         videoRepo,
 		videoFileRepo:     videoFileRepo,
+		captionTrackRepo:  captionTrackRepo,
 		uploadSessionRepo: uploadSessionRepo,
 		soundRepo:         soundRepo,
 	}
@@ -370,6 +373,7 @@ func (s *VideoService) ConfirmVideoUpload(ctx context.Context, input ConfirmVide
 			"video_id", video.ID,
 			"subject", "video-processing")
 	}
+	s.publishSubtitleRequest(ctx, video, session.S3Bucket, session.S3Key)
 
 	if err := s.syncContentProjection(ctx, video); err != nil {
 		slog.Warn("Failed to sync content after upload confirmation",
@@ -542,6 +546,7 @@ func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoD
 			"video_id", video.ID,
 			"subject", "video-processing")
 	}
+	s.publishSubtitleRequest(ctx, video, s3Bucket, s3Key)
 
 	if err := s.syncContentProjection(ctx, video); err != nil {
 		slog.Warn("Failed to sync content after direct upload",
@@ -1114,6 +1119,28 @@ func (s *VideoService) GetPlaybackURLs(ctx context.Context, videoID uuid.UUID, u
 			}
 		}
 	}
+	if s.captionTrackRepo != nil {
+		tracks, err := s.captionTrackRepo.ListByVideoID(ctx, videoID)
+		if err != nil {
+			return nil, err
+		}
+		for _, track := range tracks {
+			if track.ProcessingStatus != models.ProcessingStatusCompleted && track.ProcessingStatus != "ready" {
+				continue
+			}
+			output.CaptionTracks = append(output.CaptionTracks, CaptionTrackOutput{
+				ID:       track.ID,
+				Locale:   track.Locale,
+				IsSource: track.IsSource,
+				URL:      s.GetCDNURL(track.S3Key, urlToken),
+				Format:   track.FileFormat,
+				Status:   track.ProcessingStatus,
+			})
+			if track.IsSource && output.SourceCaptionLocale == "" {
+				output.SourceCaptionLocale = track.Locale
+			}
+		}
+	}
 
 	return output, nil
 }
@@ -1171,10 +1198,99 @@ func (s *VideoService) BatchGetPlaybackURLs(ctx context.Context, videoIDs []uuid
 
 // PlaybackURLsOutput holds playback URL information
 type PlaybackURLsOutput struct {
-	VideoID      uuid.UUID
-	HlsUrl       string
-	ThumbnailUrl string
-	Token        string // Auth token for the CDN (Set-Cookie)
+	VideoID             uuid.UUID
+	HlsUrl              string
+	ThumbnailUrl        string
+	CaptionTracks       []CaptionTrackOutput
+	SourceCaptionLocale string
+	Token               string // Auth token for the CDN (Set-Cookie)
+}
+
+type CaptionTrackOutput struct {
+	ID       uuid.UUID
+	Locale   string
+	IsSource bool
+	URL      string
+	Format   string
+	Status   string
+}
+
+type RegisterCaptionTrackInput struct {
+	VideoID    uuid.UUID
+	Locale     string
+	IsSource   bool
+	FileFormat string
+	S3Bucket   string
+	S3Key      string
+	Status     string
+}
+
+func (s *VideoService) RegisterCaptionTrack(ctx context.Context, input RegisterCaptionTrackInput) (uuid.UUID, error) {
+	if s.captionTrackRepo == nil {
+		return uuid.Nil, fmt.Errorf("caption track repository unavailable")
+	}
+	if strings.TrimSpace(input.Locale) == "" {
+		return uuid.Nil, errutil.ErrInvalidInput
+	}
+	fileFormat := strings.TrimSpace(strings.ToLower(input.FileFormat))
+	if fileFormat == "" {
+		fileFormat = "vtt"
+	}
+	status := strings.TrimSpace(input.Status)
+	if status == "" {
+		status = "ready"
+	}
+	track, err := s.captionTrackRepo.Upsert(ctx, &models.CaptionTrack{
+		VideoID:          input.VideoID,
+		Locale:           strings.TrimSpace(strings.ToLower(input.Locale)),
+		IsSource:         input.IsSource,
+		FileFormat:       fileFormat,
+		S3Bucket:         input.S3Bucket,
+		S3Key:            input.S3Key,
+		ProcessingStatus: status,
+	})
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return track.ID, nil
+}
+
+func (s *VideoService) publishSubtitleRequest(ctx context.Context, video *models.Video, sourceBucket, sourceKey string) {
+	if s == nil || s.natsPublisher == nil || video == nil {
+		return
+	}
+	sourceLocale := s.resolveSubtitleSourceLocale(ctx, video)
+	if err := s.natsPublisher.PublishSubtitleRequested(ctx, natspkg.SubtitleRequestedEvent{
+		VideoID:      video.ID.String(),
+		UserID:       video.UserID.String(),
+		SourceBucket: sourceBucket,
+		SourceKey:    sourceKey,
+		SourceLocale: sourceLocale,
+	}); err != nil {
+		slog.Warn("Failed to publish subtitle request",
+			"video_id", video.ID,
+			"error", err)
+	}
+}
+
+func (s *VideoService) resolveSubtitleSourceLocale(ctx context.Context, video *models.Video) string {
+	if s == nil || s.contentClient == nil || video == nil || video.ContentID == uuid.Nil {
+		return ""
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	item, err := s.contentClient.GetContentByID(lookupCtx, video.ContentID.String())
+	if err != nil {
+		slog.Warn("Failed to resolve subtitle source locale",
+			"video_id", video.ID,
+			"content_id", video.ContentID,
+			"error", err)
+		return ""
+	}
+	if item == nil || item.GetBody() == nil {
+		return ""
+	}
+	return strings.TrimSpace(strings.ToLower(item.GetBody().GetSourceLocale()))
 }
 
 // IncrementViewCount increments the view count for a video with deduplication

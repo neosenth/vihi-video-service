@@ -14,6 +14,7 @@ const (
 	FileTypeThumbnail   = "thumbnail"
 	FileTypePreview     = "preview"
 	FileTypeVTT         = "vtt" // WebVTT for seek preview
+	FileTypeCaption     = "caption"
 )
 
 // Processing status
@@ -46,6 +47,19 @@ type VideoFile struct {
 	Width            *int32    `db:"width"`
 	Height           *int32    `db:"height"`
 	Bitrate          *int64    `db:"bitrate"`
+	ProcessingStatus string    `db:"processing_status"`
+	CreatedAt        time.Time `db:"created_at"`
+	UpdatedAt        time.Time `db:"updated_at"`
+}
+
+type CaptionTrack struct {
+	ID               uuid.UUID `db:"id"`
+	VideoID          uuid.UUID `db:"video_id"`
+	Locale           string    `db:"locale"`
+	IsSource         bool      `db:"is_source"`
+	FileFormat       string    `db:"file_format"`
+	S3Bucket         string    `db:"s3_bucket"`
+	S3Key            string    `db:"s3_key"`
 	ProcessingStatus string    `db:"processing_status"`
 	CreatedAt        time.Time `db:"created_at"`
 	UpdatedAt        time.Time `db:"updated_at"`

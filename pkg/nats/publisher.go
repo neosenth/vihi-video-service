@@ -17,6 +17,7 @@ type PublisherConfig struct {
 	AuthToken         string
 	ProcessingSubject string
 	StatusSubject     string
+	SubtitleSubject   string
 	WriteTimeout      time.Duration
 	RequiredAcks      int
 	MaxRetries        int
@@ -30,6 +31,7 @@ type Publisher struct {
 	js                nats.JetStreamContext
 	processingSubject string
 	statusSubject     string
+	subtitleSubject   string
 }
 
 // NewPublisher creates a new NATS publisher
@@ -77,6 +79,7 @@ func NewPublisher(cfg PublisherConfig) (*Publisher, error) {
 		js:                js,
 		processingSubject: cfg.ProcessingSubject,
 		statusSubject:     cfg.StatusSubject,
+		subtitleSubject:   cfg.SubtitleSubject,
 	}, nil
 }
 
@@ -146,6 +149,15 @@ type VideoDeletedEvent struct {
 	Timestamp int64           `json:"timestamp"`
 }
 
+type SubtitleRequestedEvent struct {
+	VideoID          string   `json:"video_id"`
+	UserID           string   `json:"user_id"`
+	SourceBucket     string   `json:"source_bucket"`
+	SourceKey        string   `json:"source_key"`
+	SourceLocale     string   `json:"source_locale,omitempty"`
+	RequestedLocales []string `json:"requested_locales"`
+}
+
 // PublishVideoUploadCompleted publishes an upload completed event
 func (p *Publisher) PublishVideoUploadCompleted(ctx context.Context, event VideoUploadCompletedEvent) error {
 	event.EventType = "video.upload.completed"
@@ -180,6 +192,40 @@ func (p *Publisher) PublishVideoDeleted(ctx context.Context, event VideoDeletedE
 	event.Timestamp = time.Now().Unix()
 
 	return p.publishToProcessing(ctx, event.VideoID.String(), event)
+}
+
+func (p *Publisher) PublishSubtitleRequested(ctx context.Context, event SubtitleRequestedEvent) error {
+	if p == nil || p.js == nil || strings.TrimSpace(p.subtitleSubject) == "" {
+		return nil
+	}
+	body, err := json.Marshal(event)
+	if err != nil {
+		return fmt.Errorf("failed to marshal subtitle request event: %w", err)
+	}
+	ce := CloudEventEnvelope{
+		SpecVersion: "1.0",
+		Type:        "vihi.localization.subtitles.requested.v1",
+		Source:      "/services/video-service",
+		ID:          uuid.NewString(),
+		Time:        time.Now(),
+		Data:        body,
+	}
+	value, err := json.Marshal(ce)
+	if err != nil {
+		return fmt.Errorf("failed to marshal subtitle request cloudevent: %w", err)
+	}
+	msg := &nats.Msg{
+		Subject: p.subtitleSubject,
+		Data:    value,
+		Header: nats.Header{
+			"X-Message-Key": []string{event.VideoID},
+			"Nats-Msg-Id":   []string{ce.ID},
+		},
+	}
+	if _, err := p.js.PublishMsg(msg, nats.Context(ctx)); err != nil {
+		return fmt.Errorf("failed to publish subtitle request: %w", err)
+	}
+	return nil
 }
 
 // publishToProcessing publishes a message to the processing subject

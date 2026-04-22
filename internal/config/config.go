@@ -74,6 +74,7 @@ type NATSConfig struct {
 	AuthToken         string
 	ProcessingSubject string
 	StatusSubject     string
+	SubtitleSubject   string
 	WriteTimeout      time.Duration
 	RequiredAcks      int
 }
@@ -166,6 +167,7 @@ func Load() (*Config, error) {
 			AuthToken:         getEnv("NATS_AUTH_TOKEN", ""),
 			ProcessingSubject: getEnv("NATS_SUBJECT_PROCESSING", "vihi.video.lifecycle.events.v1"),
 			StatusSubject:     getEnv("NATS_SUBJECT_STATUS", "vihi.video.processing.events.v1"),
+			SubtitleSubject:   getEnv("NATS_SUBJECT_SUBTITLE_REQUESTS", "vihi.localization.subtitles.requested.v1"),
 			WriteTimeout:      getEnvDuration("NATS_PUBLISH_TIMEOUT", 10*time.Second),
 			RequiredAcks:      getEnvInt("NATS_REQUIRED_ACKS", -1),
 		},
@@ -202,9 +204,10 @@ func Load() (*Config, error) {
 
 func defaultInternalEndpoints() map[string]bool {
 	return map[string]bool{
-		"/video.v1.InternalVideoService/UpdateVideoStatus":  true,
-		"/video.v1.InternalVideoService/AddVideoFile":       true,
-		"/video.v1.InternalVideoService/BatchAddVideoFiles": true,
+		"/video.v1.InternalVideoService/UpdateVideoStatus":    true,
+		"/video.v1.InternalVideoService/AddVideoFile":         true,
+		"/video.v1.InternalVideoService/BatchAddVideoFiles":   true,
+		"/video.v1.InternalVideoService/RegisterCaptionTrack": true,
 	}
 }
 
@@ -251,10 +254,16 @@ func (c *Config) validate() error {
 	if c.NATS.StatusSubject == "" {
 		return fmt.Errorf("NATS_SUBJECT_STATUS is required")
 	}
+	if c.NATS.SubtitleSubject == "" {
+		return fmt.Errorf("NATS_SUBJECT_SUBTITLE_REQUESTS is required")
+	}
 	if err := validateRequiredSetting("NATS_SUBJECT_PROCESSING", c.NATS.ProcessingSubject); err != nil {
 		return err
 	}
 	if err := validateRequiredSetting("NATS_SUBJECT_STATUS", c.NATS.StatusSubject); err != nil {
+		return err
+	}
+	if err := validateRequiredSetting("NATS_SUBJECT_SUBTITLE_REQUESTS", c.NATS.SubtitleSubject); err != nil {
 		return err
 	}
 

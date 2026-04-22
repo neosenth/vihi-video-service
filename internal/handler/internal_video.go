@@ -169,3 +169,29 @@ func (h *InternalVideoServiceHandler) BatchAddVideoFiles(
 		FilesAdded: int32(filesAdded),
 	}), nil
 }
+
+func (h *InternalVideoServiceHandler) RegisterCaptionTrack(
+	ctx context.Context,
+	req *connect.Request[videov1.RegisterCaptionTrackRequest],
+) (*connect.Response[videov1.RegisterCaptionTrackResponse], error) {
+	videoID, err := uuid.Parse(req.Msg.GetVideoId())
+	if err != nil {
+		return nil, errutil.NewInvalidArgumentError("invalid video_id")
+	}
+	trackID, err := h.videoService.RegisterCaptionTrack(ctx, service.RegisterCaptionTrackInput{
+		VideoID:    videoID,
+		Locale:     req.Msg.GetLocale(),
+		IsSource:   req.Msg.GetIsSource(),
+		FileFormat: req.Msg.GetFileFormat(),
+		S3Bucket:   req.Msg.GetS3Bucket(),
+		S3Key:      req.Msg.GetS3Key(),
+		Status:     req.Msg.GetStatus(),
+	})
+	if err != nil {
+		return nil, errutil.ToConnectError(err)
+	}
+	return connect.NewResponse(&videov1.RegisterCaptionTrackResponse{
+		Success:        true,
+		CaptionTrackId: trackID.String(),
+	}), nil
+}
