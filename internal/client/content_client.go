@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	commonv1 "git.xsenth.com/neosenth/vihi-gen-go/common/v1"
 	contentv1 "git.xsenth.com/neosenth/vihi-gen-go/content/v1"
 	"git.xsenth.com/neosenth/vihi-gen-go/content/v1/contentv1connect"
+	"vihi-video-service/internal/locale"
 )
 
 type ContentClient struct {
@@ -52,7 +54,8 @@ func (c *ContentClient) BatchGetContentsByIDs(ctx context.Context, contentIDs []
 		return map[string]*contentv1.Content{}, nil
 	}
 	req := connect.NewRequest(&contentv1.BatchGetContentsByIdsRequest{
-		ContentIds: contentIDs,
+		ContentIds:    contentIDs,
+		LocaleContext: &commonv1.LocaleContext{Locale: locale.Default},
 	})
 	req.Header().Set("X-Service-Name", c.serviceName)
 	resp, err := c.client.BatchGetContentsByIds(ctx, req)

@@ -15,6 +15,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"vihi-video-service/internal/client"
+	"vihi-video-service/internal/locale"
 	"vihi-video-service/internal/models"
 	"vihi-video-service/internal/repository"
 	"vihi-video-service/pkg/errutil"
@@ -40,6 +41,8 @@ var AllowedImageContentTypes = map[string]bool{
 
 // DefaultQualities are the quality levels to request for processing
 var DefaultQualities = []string{"1080p", "720p", "480p"}
+
+const subtitleAudioLocaleConfidenceThreshold = 0.65
 
 // Config holds service configuration
 type Config struct {
@@ -1225,7 +1228,8 @@ func (s *VideoService) RegisterCaptionTrack(ctx context.Context, input RegisterC
 	if s.captionTrackRepo == nil {
 		return uuid.Nil, fmt.Errorf("caption track repository unavailable")
 	}
-	if strings.TrimSpace(input.Locale) == "" {
+	trackLocale := locale.Normalize(input.Locale, "")
+	if trackLocale == "" {
 		return uuid.Nil, errutil.ErrInvalidInput
 	}
 	fileFormat := strings.TrimSpace(strings.ToLower(input.FileFormat))
@@ -1238,7 +1242,7 @@ func (s *VideoService) RegisterCaptionTrack(ctx context.Context, input RegisterC
 	}
 	track, err := s.captionTrackRepo.Upsert(ctx, &models.CaptionTrack{
 		VideoID:          input.VideoID,
-		Locale:           strings.TrimSpace(strings.ToLower(input.Locale)),
+		Locale:           trackLocale,
 		IsSource:         input.IsSource,
 		FileFormat:       fileFormat,
 		S3Bucket:         input.S3Bucket,
@@ -1283,10 +1287,17 @@ func (s *VideoService) resolveSubtitleSourceLocale(ctx context.Context, video *m
 			"error", err)
 		return ""
 	}
-	if item == nil || item.GetBody() == nil {
+	if item == nil {
 		return ""
 	}
-	return strings.TrimSpace(strings.ToLower(item.GetBody().GetSourceLocale()))
+	audioLocaleHint := locale.Normalize(item.GetAudioLocaleHint(), "")
+	if audioLocaleHint != "" && item.GetAudioLocaleConfidence() >= subtitleAudioLocaleConfidenceThreshold {
+		return audioLocaleHint
+	}
+	if item.GetBody() == nil {
+		return ""
+	}
+	return locale.Normalize(item.GetBody().GetSourceLocale(), "")
 }
 
 // IncrementViewCount increments the view count for a video with deduplication
