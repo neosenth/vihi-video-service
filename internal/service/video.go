@@ -373,8 +373,6 @@ func (s *VideoService) ConfirmVideoUpload(ctx context.Context, input ConfirmVide
 			"video_id", video.ID,
 			"subject", "video-processing")
 	}
-	s.publishSubtitleRequest(ctx, video, session.S3Bucket, session.S3Key)
-
 	if err := s.syncContentProjection(ctx, video); err != nil {
 		slog.Warn("Failed to sync content after upload confirmation",
 			"video_id", video.ID,
@@ -546,8 +544,6 @@ func (s *VideoService) UploadVideoDirect(ctx context.Context, input UploadVideoD
 			"video_id", video.ID,
 			"subject", "video-processing")
 	}
-	s.publishSubtitleRequest(ctx, video, s3Bucket, s3Key)
-
 	if err := s.syncContentProjection(ctx, video); err != nil {
 		slog.Warn("Failed to sync content after direct upload",
 			"video_id", video.ID,
@@ -1643,6 +1639,7 @@ func (s *VideoService) BatchAddVideoFiles(ctx context.Context, input BatchAddVid
 	if !addVideoInputsContainMasterManifest(input.Files) {
 		return 0, errutil.NewFailedPreconditionError("ready outputs missing required hls manifest")
 	}
+	subtitleAudio, hasSubtitleAudio := findSubtitleAudioInput(input.Files, video.UserID.String(), input.VideoID.String())
 
 	tx, err := s.videoRepo.DB().BeginTxx(ctx, nil)
 	if err != nil {
@@ -1673,6 +1670,9 @@ func (s *VideoService) BatchAddVideoFiles(ctx context.Context, input BatchAddVid
 		s.afterVideoStatusPersisted(ctx, video, models.VideoStatusReady, nil, true)
 	} else {
 		s.afterVideoStatusPersisted(ctx, video, models.VideoStatusReady, nil, false)
+	}
+	if hasSubtitleAudio {
+		s.publishSubtitleRequest(ctx, video, subtitleAudio.S3Bucket, subtitleAudio.S3Key)
 	}
 
 	slog.Info("Batch video files registered",
@@ -1719,6 +1719,33 @@ func addVideoInputsContainMasterManifest(files []AddVideoFileInput) bool {
 		}
 	}
 	return false
+}
+
+func findSubtitleAudioInput(files []AddVideoFileInput, userID, videoID string) (AddVideoFileInput, bool) {
+	for _, file := range files {
+		if file.FileType != models.FileTypeAudio {
+			continue
+		}
+		if strings.TrimSpace(file.S3Bucket) == "" {
+			continue
+		}
+		if isSubtitleSpeechAudioKey(file.S3Key, userID, videoID) {
+			return file, true
+		}
+	}
+	return AddVideoFileInput{}, false
+}
+
+func isSubtitleSpeechAudioKey(key, userID, videoID string) bool {
+	parts := strings.Split(strings.TrimSpace(key), "/")
+	if len(parts) != 5 {
+		return false
+	}
+	return strings.EqualFold(parts[0], "videos") &&
+		strings.EqualFold(parts[1], strings.TrimSpace(userID)) &&
+		strings.EqualFold(parts[2], strings.TrimSpace(videoID)) &&
+		strings.EqualFold(parts[3], "audio") &&
+		strings.EqualFold(parts[4], "speech.flac")
 }
 
 func (s *VideoService) ensureReadyOutputsRegistered(ctx context.Context, videoID uuid.UUID) error {

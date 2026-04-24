@@ -15,6 +15,7 @@ const (
 	FileTypePreview     = "preview"
 	FileTypeVTT         = "vtt" // WebVTT for seek preview
 	FileTypeCaption     = "caption"
+	FileTypeAudio       = "audio"
 )
 
 // Processing status
