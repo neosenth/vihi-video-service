@@ -17,7 +17,7 @@ BEGIN
         CREATE EXTENSION IF NOT EXISTS pgcrypto;
     ELSE
         IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pgcrypto') THEN
-            RAISE NOTICE 'Extension "pgcrypto" not found and user % does not have permissions to create it.', current_user;
+            RAISE EXCEPTION 'Extension "pgcrypto" is required before running video init schema as user %.', current_user;
         END IF;
     END IF;
 END $$;
@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS sounds (
 
 CREATE INDEX IF NOT EXISTS idx_sounds_use_count ON sounds(use_count DESC);
 CREATE INDEX IF NOT EXISTS idx_sounds_created_at ON sounds(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sounds_original_video ON sounds(original_video_id)
+    WHERE original_video_id IS NOT NULL;
 
 -- ============================================================================
 -- VIDEOS (MEDIA ASSETS)
@@ -125,6 +127,8 @@ CREATE INDEX IF NOT EXISTS idx_video_files_file_type ON video_files(file_type);
 CREATE INDEX IF NOT EXISTS idx_video_files_processing_status ON video_files(processing_status);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_video_files_unique_quality
     ON video_files(video_id, file_type, quality);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_video_files_unique_storage_key
+    ON video_files(video_id, file_type, s3_key);
 
 CREATE TABLE IF NOT EXISTS caption_tracks (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -337,6 +341,16 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+CREATE OR REPLACE FUNCTION set_video_sound_start_ms_default()
+RETURNS trigger AS $$
+BEGIN
+    IF NEW.sound_start_ms IS NULL THEN
+        NEW.sound_start_ms := 0;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
 -- ============================================================================
 -- TRIGGERS
 -- ============================================================================
@@ -360,6 +374,11 @@ CREATE TRIGGER update_upload_sessions_updated_at
 CREATE TRIGGER update_video_stats_updated_at
     BEFORE UPDATE ON video_stats
     FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+CREATE TRIGGER trg_video_sound_start_ms_default
+    BEFORE INSERT OR UPDATE ON videos
+    FOR EACH ROW
+    EXECUTE FUNCTION set_video_sound_start_ms_default();
 
 CREATE TRIGGER update_processing_jobs_updated_at
     BEFORE UPDATE ON processing_jobs
