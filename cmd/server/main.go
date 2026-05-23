@@ -21,6 +21,7 @@ import (
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
 
+	"vihi-video-service/internal/accountdeletion"
 	"vihi-video-service/internal/client"
 	"vihi-video-service/internal/config"
 	"vihi-video-service/internal/handler"
@@ -164,6 +165,15 @@ func main() {
 		uploadSessionRepo,
 		soundRepo,
 	)
+	appCtx, appCancel := context.WithCancel(context.Background())
+	defer appCancel()
+	deletionWorker := accountdeletion.NewWorker(db, s3Client, cfg.NATS.Servers, cfg.NATS.AuthToken, cfg.NATS.UserEventSubject)
+	if err := deletionWorker.Start(appCtx); err != nil {
+		logger.Warn("Account deletion worker disabled", "error", err)
+	} else {
+		defer deletionWorker.Stop()
+		logger.Info("Account deletion worker started")
+	}
 
 	// Initialize handler
 	videoHandler := handler.NewVideoServiceHandler(videoService)

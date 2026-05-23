@@ -75,6 +75,7 @@ type NATSConfig struct {
 	ProcessingSubject string
 	StatusSubject     string
 	SubtitleSubject   string
+	UserEventSubject  string
 	WriteTimeout      time.Duration
 	RequiredAcks      int
 }
@@ -168,6 +169,7 @@ func Load() (*Config, error) {
 			ProcessingSubject: getEnv("NATS_SUBJECT_PROCESSING", "vihi.video.lifecycle.events.v1"),
 			StatusSubject:     getEnv("NATS_SUBJECT_STATUS", "vihi.video.processing.events.v1"),
 			SubtitleSubject:   getEnv("NATS_SUBJECT_SUBTITLE_REQUESTS", "vihi.localization.subtitles.requested.v1"),
+			UserEventSubject:  getEnv("NATS_SUBJECT_USER_EVENTS", "vihi.user.events.v1"),
 			WriteTimeout:      getEnvDuration("NATS_PUBLISH_TIMEOUT", 10*time.Second),
 			RequiredAcks:      getEnvInt("NATS_REQUIRED_ACKS", -1),
 		},
