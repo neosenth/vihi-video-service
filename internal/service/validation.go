@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -50,6 +51,9 @@ func ValidateUploadInput(
 	// Validate content type
 	if !AllowedVideoContentTypes[contentType] {
 		return errutil.ErrInvalidContentType
+	}
+	if !isVideoExtensionAllowedForContentType(filename, contentType) {
+		return errutil.NewInvalidArgumentError("filename extension does not match content type")
 	}
 
 	return nil
@@ -108,4 +112,20 @@ func ValidatePagination(limit, offset int, maxPageSize int) error {
 	}
 
 	return nil
+}
+
+func isVideoExtensionAllowedForContentType(filename, contentType string) bool {
+	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(filename)))
+	switch contentType {
+	case "video/mp4":
+		return ext == ".mp4"
+	case "video/x-m4v":
+		return ext == ".m4v"
+	case "video/quicktime":
+		return ext == ".mov"
+	case "video/webm":
+		return ext == ".webm"
+	default:
+		return false
+	}
 }
