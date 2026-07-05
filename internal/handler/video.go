@@ -533,7 +533,7 @@ func (h *VideoServiceHandler) GetPlaybackURLs(
 	// Set cookie for HLS playback if token is present (auth via Cookie; no token in URL)
 	if urls.Token != "" {
 		res := connect.NewResponse(resp)
-		// Domain for cross-subdomain (e.g. media.dev.vihi.neosenth.com)
+		// Domain for cross-subdomain (e.g. media.vihi.now)
 		cookie := fmt.Sprintf("vihi_media_token=%s; Path=/; Max-Age=21600; Secure; SameSite=None; Domain=%s", urls.Token, h.cookieDomain)
 		res.Header().Set("Set-Cookie", cookie)
 		return res, nil

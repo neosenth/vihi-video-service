@@ -55,7 +55,7 @@ type Config struct {
 	RedisKeyPrefix    string        // Prefix for Redis keys
 	MediaAuthSecret   string        // Secret for signing media tokens
 	MediaCDNDomain    string        // Domain for media CDN
-	MediaCookieDomain string        // Cookie domain for cross-subdomain (e.g. .vihi.neosenth.com)
+	MediaCookieDomain string        // Cookie domain for cross-subdomain (e.g. .vihi.now)
 }
 
 // DefaultConfig returns default configuration
@@ -1852,7 +1852,7 @@ func (s *VideoService) GetMediaCDNDomain() string {
 	return s.config.MediaCDNDomain
 }
 
-// GetMediaCookieDomain returns the cookie domain for cross-subdomain auth (e.g. .vihi.neosenth.com)
+// GetMediaCookieDomain returns the cookie domain for cross-subdomain auth (e.g. .vihi.now)
 func (s *VideoService) GetMediaCookieDomain() string {
 	return s.config.MediaCookieDomain
 }

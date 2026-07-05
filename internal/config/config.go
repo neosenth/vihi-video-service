@@ -90,8 +90,8 @@ type ServiceConfig struct {
 	ServiceName       string          // Name of this service
 	InternalEndpoints map[string]bool // Service-to-service only RPCs
 	MediaAuthSecret   string          // Secret for signing media tokens
-	MediaCDNDomain    string          // Domain for media CDN (e.g. media.vihi.neosenth.com)
-	MediaCookieDomain string          // Cookie domain for cross-subdomain (e.g. .vihi.neosenth.com)
+	MediaCDNDomain    string          // Domain for media CDN (e.g. media.vihi.now)
+	MediaCookieDomain string          // Cookie domain for cross-subdomain (e.g. .vihi.now)
 }
 
 // UserServiceConfig holds User Service client configuration
@@ -107,7 +107,7 @@ type ContentServiceConfig struct {
 }
 
 // deriveMediaCookieDomain derives the cookie domain from MEDIA_CDN_DOMAIN for cross-subdomain auth.
-// e.g. media.dev.vihi.neosenth.com -> .dev.vihi.neosenth.com, media.vihi.neosenth.com -> .vihi.neosenth.com
+// e.g. media.vihi.now -> .vihi.now, media.vihi.now -> .vihi.now
 func deriveMediaCookieDomain(cdnDomain string) string {
 	cdnDomain = strings.TrimSpace(cdnDomain)
 	cdnDomain = strings.TrimPrefix(cdnDomain, "https://")
@@ -117,7 +117,7 @@ func deriveMediaCookieDomain(cdnDomain string) string {
 	if len(parts) >= 2 {
 		return "." + strings.Join(parts[1:], ".")
 	}
-	return ".vihi.neosenth.com" // fallback when CDN domain is empty or invalid
+	return ".vihi.now" // fallback when CDN domain is empty or invalid
 }
 
 // Load loads configuration from environment variables
