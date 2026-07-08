@@ -9,8 +9,8 @@ import (
 	"vihi-video-service/internal/service"
 	"vihi-video-service/pkg/errutil"
 
-	videov1 "git.xsenth.com/neosenth/vihi-gen-go/video/v1"
-	"git.xsenth.com/neosenth/vihi-gen-go/video/v1/videov1connect"
+	videov1 "github.com/neosenth/vihi-gen-go/video/v1"
+	"github.com/neosenth/vihi-gen-go/video/v1/videov1connect"
 )
 
 // InternalVideoServiceHandler implements the InternalVideoService RPC handlers

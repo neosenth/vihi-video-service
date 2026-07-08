@@ -12,9 +12,9 @@ import (
 	"vihi-video-service/internal/service"
 	"vihi-video-service/pkg/errutil"
 
-	commonv1 "git.xsenth.com/neosenth/vihi-gen-go/common/v1"
-	videov1 "git.xsenth.com/neosenth/vihi-gen-go/video/v1"
-	"git.xsenth.com/neosenth/vihi-gen-go/video/v1/videov1connect"
+	commonv1 "github.com/neosenth/vihi-gen-go/common/v1"
+	videov1 "github.com/neosenth/vihi-gen-go/video/v1"
+	"github.com/neosenth/vihi-gen-go/video/v1/videov1connect"
 )
 
 // VideoServiceHandler implements the VideoService RPC handlers

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	contentv1 "git.xsenth.com/neosenth/vihi-gen-go/content/v1"
+	contentv1 "github.com/neosenth/vihi-gen-go/content/v1"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 

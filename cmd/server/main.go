@@ -31,7 +31,7 @@ import (
 	natspkg "vihi-video-service/pkg/nats"
 	"vihi-video-service/pkg/s3"
 
-	"git.xsenth.com/neosenth/vihi-gen-go/video/v1/videov1connect"
+	"github.com/neosenth/vihi-gen-go/video/v1/videov1connect"
 )
 
 func main() {
