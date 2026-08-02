@@ -43,9 +43,6 @@ func NewPublisher(cfg PublisherConfig) (*Publisher, error) {
 	if strings.TrimSpace(natsServers) == "" {
 		return nil, fmt.Errorf("NATS server URL is empty")
 	}
-	if strings.TrimSpace(cfg.AuthToken) == "" {
-		return nil, fmt.Errorf("NATS auth token is empty")
-	}
 
 	writeTimeout := cfg.WriteTimeout
 	if writeTimeout == 0 {
@@ -62,7 +59,11 @@ func NewPublisher(cfg PublisherConfig) (*Publisher, error) {
 		batchTimeout = 100 * time.Millisecond
 	}
 
-	nc, err := nats.Connect(natsServers, nats.Token(cfg.AuthToken), nats.Name("vihi-video-service-publisher"))
+	natsOpts := []nats.Option{nats.Name("vihi-video-service-publisher")}
+	if token := strings.TrimSpace(cfg.AuthToken); token != "" {
+		natsOpts = append(natsOpts, nats.Token(token))
+	}
+	nc, err := nats.Connect(natsServers, natsOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to NATS: %w", err)
 	}
