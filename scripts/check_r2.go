@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -12,12 +13,16 @@ import (
 )
 
 func main() {
-	// R2 Configuration
-	endpoint := "https://132e8c99c8b82c75e31ee2c50721887e.r2.cloudflarestorage.com"
-	accessKeyID := "b1c82cbd89e6951187bef342ce63bdb3"
-	secretAccessKey := "348b560c1358af0531c0af58e40b205a91a91127633c0918ad789c320098c143"
-	bucket := "certainity"
+	// R2 Configuration (set R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET in your env)
+	endpoint := os.Getenv("R2_ENDPOINT")
+	accessKeyID := os.Getenv("R2_ACCESS_KEY_ID")
+	secretAccessKey := os.Getenv("R2_SECRET_ACCESS_KEY")
+	bucket := os.Getenv("R2_BUCKET")
 	prefix := "videos/"
+
+	if endpoint == "" || accessKeyID == "" || secretAccessKey == "" || bucket == "" {
+		log.Fatal("set R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET")
+	}
 
 	// Create AWS config for R2
 	cfg, err := config.LoadDefaultConfig(context.TODO(),
